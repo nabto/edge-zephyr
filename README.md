@@ -25,30 +25,46 @@ west flash
 Open a terminal and use the zephyr shell.
 
 
-# Running on posix_sim
+# Running on native_sim
 
-Posix sim a posix implementation of zephyr which can run on. The implementation
-uses networking through a layer 3 tap interface and a psuedotty for stdin and
-stdout.
+native_sim runs Zephyr as a normal Linux program, which is the easiest way to
+test the samples without hardware. The Zephyr shell is available on a
+pseudotty, which is printed at startup. Connect to it with e.g.
+`screen /dev/pts/17`.
 
-Building:
+## Preferred: host sockets (NSOS)
 
-```
-west build -p always -b native_posix_64 samples/simple_coap
-```
-
-Running:
-
-The demo uses a tap interface the tap interface can be setup with
-`./setup-net.sh` the outgoing interface needs to be set to the desired outgoing
-interface on the system.
+The preferred test configuration uses Native Simulator Offloaded Sockets
+(NSOS). Zephyr's sockets are passed directly to the host's sockets, so no
+network setup or root access is needed.
 
 ```
+west build -p always -b native_sim/native/64 samples/simple_coap -- -DEXTRA_CONF_FILE=overlay-nsos.conf
 west build -t run
 ```
 
-Screen can be used to connect to the pseudotty such that it is possible to use
-the shell. `screen <pseudotty>` e.g. `screen /dev/pts/17`
+The device attaches to the Nabto basestation, and clients can connect to it
+remotely. Use the TAP setup below to test with Zephyr's own network stack, as
+used on real hardware.
+
+## Alternative: TAP interface
+
+Without `overlay-nsos.conf` the samples use a TAP interface, `zeth`, with the
+device at 192.0.2.1 and the host at 192.0.2.2. `./setup-net.sh` creates the
+interface and sets up NAT; set `OUT_INTERFACE` in the script to the host's
+outgoing interface first. Pass `user $USER` to allow running the sample
+without root.
+
+```
+sudo ./setup-net.sh user $USER
+```
+
+In another terminal:
+
+```
+west build -p always -b native_sim/native/64 samples/simple_coap
+west build -t run
+```
 
 
 # Building for Nordic Semiconductor Boards using nRF Connect SDK

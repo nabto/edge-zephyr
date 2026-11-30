@@ -11,7 +11,7 @@
 #include "thermostat_state.h"
 #include "thermostat_state_file_backend.h"
 
-#if IS_ENABLED(CONFIG_SETTINGS_FS)
+#if IS_ENABLED(CONFIG_SETTINGS_FILE)
 #include <zephyr/fs/fs.h>
 #include <zephyr/fs/littlefs.h>
 #endif
@@ -27,7 +27,7 @@ LOG_MODULE_REGISTER(main);
 
 static void init_fs()
 {
-#if IS_ENABLED(CONFIG_SETTINGS_FS)
+#if IS_ENABLED(CONFIG_SETTINGS_FILE)
     int rc;
     FS_LITTLEFS_DECLARE_DEFAULT_CONFIG(cstorage);
 
@@ -46,7 +46,7 @@ static void init_fs()
     else
     {
 
-        rc = fs_unlink(CONFIG_SETTINGS_FS_FILE);
+        rc = fs_unlink(CONFIG_SETTINGS_FILE_PATH);
         if ((rc != 0) && (rc != -ENOENT))
         {
             printk("can't delete config file%d\n", rc);
@@ -103,9 +103,11 @@ void main(void)
     ec = nabto_device_set_private_key_secp256r1(device, key, sizeof(key));
 
     ec = nabto_device_enable_mdns(device);
-    ASSERT_NABTO_EC(ec);
-
-    ec = nabto_device_mdns_add_subtype(device, "thermostat");
+    if (ec == NABTO_DEVICE_EC_OK) {
+        ec = nabto_device_mdns_add_subtype(device, "thermostat");
+    } else {
+        LOG_WRN("mDNS is not available: %s", nabto_device_error_get_message(ec));
+    }
 
     ec = nabto_device_add_server_connect_token(device, "demosct");
     ASSERT_NABTO_EC(ec);

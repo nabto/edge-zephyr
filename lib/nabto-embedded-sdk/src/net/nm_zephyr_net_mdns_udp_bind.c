@@ -193,7 +193,7 @@ void mdns_update_ipv4_socket_registration(int sock)
     addr.s_addr = htonl(0xE00000FB); // 224.0.0.251
     struct net_if *iface;
     iface = net_if_get_default();
-    int ec = net_ipv4_igmp_join(iface, &addr);
+    int ec = net_ipv4_igmp_join(iface, &addr, NULL);
     if (ec != 0) {
         NABTO_LOG_ERROR(LOG, "Could not join ipv4 mdns multicast group.");
     }
