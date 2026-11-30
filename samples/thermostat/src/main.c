@@ -103,9 +103,11 @@ void main(void)
     ec = nabto_device_set_private_key_secp256r1(device, key, sizeof(key));
 
     ec = nabto_device_enable_mdns(device);
-    ASSERT_NABTO_EC(ec);
-
-    ec = nabto_device_mdns_add_subtype(device, "thermostat");
+    if (ec == NABTO_DEVICE_EC_OK) {
+        ec = nabto_device_mdns_add_subtype(device, "thermostat");
+    } else {
+        LOG_WRN("mDNS is not available: %s", nabto_device_error_get_message(ec));
+    }
 
     ec = nabto_device_add_server_connect_token(device, "demosct");
     ASSERT_NABTO_EC(ec);

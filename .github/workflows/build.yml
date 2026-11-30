@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    name: ${{ matrix.sample }} (${{ matrix.board }})
+    name: ${{ matrix.sample }} (${{ matrix.board }}${{ matrix.extra_conf && format(', {0}', matrix.extra_conf) || '' }})
     runs-on: ubuntu-24.04
     container:
       # CI image used by Zephyr v3.7.2 itself
@@ -26,6 +26,8 @@ jobs:
           - { sample: simple_coap, board: stm32f746g_disco }
           - { sample: thermostat, board: native_sim/native/64 }
           - { sample: thermostat, board: stm32f746g_disco }
+          - { sample: simple_coap, board: native_sim/native/64, extra_conf: overlay-nsos.conf }
+          - { sample: thermostat, board: native_sim/native/64, extra_conf: overlay-nsos.conf }
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,4 +45,5 @@ jobs:
 
       - name: Build
         run: |
-          west build -p always -b ${{ matrix.board }} edge-zephyr/samples/${{ matrix.sample }} -d build
+          west build -p always -b ${{ matrix.board }} edge-zephyr/samples/${{ matrix.sample }} -d build \
+            ${{ matrix.extra_conf && format('-- -DEXTRA_CONF_FILE={0}', matrix.extra_conf) || '' }}
