@@ -267,8 +267,8 @@ bool nm_zephyr_net_udp_add_to_poll(struct np_udp_socket* s, struct zsock_pollfd*
  */
 static bool is_netdown(int sock) {
     int err;
-    socklen_t len;
-    if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &err, &len) == 0)
+    socklen_t len = sizeof(err);
+    if (zsock_getsockopt(sock, SOL_SOCKET, SO_ERROR, &err, &len) == 0)
     {
         if (err == ENETDOWN)
         {

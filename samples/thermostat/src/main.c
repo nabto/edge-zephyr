@@ -124,7 +124,7 @@ void main(void)
     LOG_INF("Nabto Device has been started with fingerprint %s", fp);
     nabto_device_string_free(fp);
 
-    struct nm_file fileImpl = nm_file_zephyr_get_impl();
+    struct nm_fs fileImpl = nm_fs_zephyr_get_impl();
 
     struct thermostat_iam thermostatIam;
     thermostat_iam_init(&thermostatIam, device, &fileImpl, iamStateFile, NULL);

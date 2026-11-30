@@ -11,6 +11,6 @@ NabtoDeviceError nabto_device_zephyr_reset_private_key();
 
 NabtoDeviceError nabto_device_zephyr_load_private_key(NabtoDevice* device);
 
-struct nm_file nm_file_zephyr_get_impl();
+struct nm_fs nm_fs_zephyr_get_impl();
 
 #endif
