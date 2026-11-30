@@ -20,6 +20,6 @@ manifest:
 
     - name: nabto-embedded-sdk
       remote: nabto
-      revision: b1f2c9d8f55e6f956fef4be4885ac3f4056d3515
+      revision: 3b9ab054433df87171a74fd43222c3e0f2940bd0
       submodules: true
       path: modules/lib/nabto-embedded-sdk
