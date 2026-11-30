@@ -3,7 +3,13 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(app LANGUAGES C VERSION 1.0.0)
 
-get_filename_component(NABTO_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../modules/lib/nabto-embedded-sdk ABSOLUTE)
+execute_process(
+    COMMAND west topdir
+    OUTPUT_VARIABLE WEST_TOPDIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+set(NABTO_DIR ${WEST_TOPDIR}/modules/lib/nabto-embedded-sdk)
 set(THERMOSTAT_DIR ${NABTO_DIR}/examples/thermostat)
 
 zephyr_compile_options("-DHAVE_OPEN")
