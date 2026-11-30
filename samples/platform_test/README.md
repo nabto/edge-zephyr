@@ -1,9 +1,9 @@
 # Platform test of the nabto integration
 
 
-## Running on native_posix
+## Running on native_sim
 
-west build -b native_posix samples/platform_test
+west build -b native_sim samples/platform_test
 
 Setup a tap interface called zeth and create some masquerading firewall rules. `./setup-net.sh`.
 

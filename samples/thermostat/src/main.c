@@ -11,7 +11,7 @@
 #include "thermostat_state.h"
 #include "thermostat_state_file_backend.h"
 
-#if IS_ENABLED(CONFIG_SETTINGS_FS)
+#if IS_ENABLED(CONFIG_SETTINGS_FILE)
 #include <zephyr/fs/fs.h>
 #include <zephyr/fs/littlefs.h>
 #endif
@@ -27,7 +27,7 @@ LOG_MODULE_REGISTER(main);
 
 static void init_fs()
 {
-#if IS_ENABLED(CONFIG_SETTINGS_FS)
+#if IS_ENABLED(CONFIG_SETTINGS_FILE)
     int rc;
     FS_LITTLEFS_DECLARE_DEFAULT_CONFIG(cstorage);
 
@@ -46,7 +46,7 @@ static void init_fs()
     else
     {
 
-        rc = fs_unlink(CONFIG_SETTINGS_FS_FILE);
+        rc = fs_unlink(CONFIG_SETTINGS_FILE_PATH);
         if ((rc != 0) && (rc != -ENOENT))
         {
             printk("can't delete config file%d\n", rc);

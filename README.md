@@ -25,16 +25,16 @@ west flash
 Open a terminal and use the zephyr shell.
 
 
-# Running on posix_sim
+# Running on native_sim
 
-Posix sim a posix implementation of zephyr which can run on. The implementation
+native_sim is a posix implementation of zephyr which can run on. The implementation
 uses networking through a layer 3 tap interface and a psuedotty for stdin and
 stdout.
 
 Building:
 
 ```
-west build -p always -b native_posix_64 samples/simple_coap
+west build -p always -b native_sim/native/64 samples/simple_coap
 ```
 
 Running:

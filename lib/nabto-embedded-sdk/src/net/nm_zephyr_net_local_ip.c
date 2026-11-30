@@ -2,6 +2,7 @@
 #include <platform/interfaces/np_local_ip.h>
 
 #include <zephyr/net/socket.h>
+#include <zephyr/net/net_if.h>
 
 #include "nm_zephyr_net.h"
 

@@ -13,6 +13,8 @@ set(NABTO_DIR ${WEST_TOPDIR}/modules/lib/nabto-embedded-sdk)
 set(THERMOSTAT_DIR ${NABTO_DIR}/examples/thermostat)
 
 zephyr_compile_options("-DHAVE_OPEN")
+# strdup() in the thermostat example sources
+target_compile_definitions(app PRIVATE _POSIX_C_SOURCE=200809L)
 
 set(src
     src/main.c
