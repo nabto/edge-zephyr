@@ -100,7 +100,7 @@ static enum nm_fs_error write_file(void* impl, const char* path, const uint8_t* 
 {
     struct fs_file_t f;
     fs_file_t_init(&f);
-    int ec = fs_open(&f, path, FS_O_WRITE | FS_O_CREATE);
+    int ec = fs_open(&f, path, FS_O_WRITE | FS_O_CREATE | FS_O_TRUNC);
     if (ec == -ENOENT) {
         return NM_FS_NO_ENTRY;
     } else if (ec != 0) {
@@ -111,9 +111,7 @@ static enum nm_fs_error write_file(void* impl, const char* path, const uint8_t* 
     ssize_t written = fs_write(&f, content, contentSize);
     if (written < 0) {
         status = NM_FS_UNKNOWN;
-    }
-
-    if (written != contentSize) {
+    } else if ((size_t)written != contentSize) {
         status = NM_FS_TRUNCATED;
     }
 
