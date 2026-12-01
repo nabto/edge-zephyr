@@ -53,6 +53,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv4_ec(struct np_udp_socket* sock)
         NABTO_LOG_ERROR(LOG, "bind called on aborted socket");
         return NABTO_EC_ABORTED;
     }
+    sock->bindType = NM_ZEPHYR_UDP_BIND_TYPE_MDNS_IPV4;
 
     np_error_code ec;
     ec = create_socket_ipv4(sock);
@@ -70,6 +71,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv4_ec(struct np_udp_socket* sock)
 
     mdns_update_ipv4_socket_registration(sock->sock);
 
+    sock->state = NM_ZEPHYR_UDP_SOCKET_STATE_BOUND;
     return NABTO_EC_OK;
 }
 
@@ -85,6 +87,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
         NABTO_LOG_ERROR(LOG, "bind called on aborted socket");
         return NABTO_EC_ABORTED;
     }
+    sock->bindType = NM_ZEPHYR_UDP_BIND_TYPE_MDNS_IPV6;
 
     np_error_code ec = create_socket_ipv6(sock);
     if (ec) {
@@ -106,6 +109,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
 
     mdns_update_ipv6_socket_registration(sock->sock);
 
+    sock->state = NM_ZEPHYR_UDP_SOCKET_STATE_BOUND;
     return NABTO_EC_OK;
 }
 
@@ -196,7 +200,8 @@ void mdns_update_ipv4_socket_registration(int sock)
     struct net_if *iface;
     iface = net_if_get_default();
     int ec = net_ipv4_igmp_join(iface, &addr, NULL);
-    if (ec != 0) {
+    // -EALREADY when the socket is rebound after the network was down.
+    if (ec != 0 && ec != -EALREADY) {
         NABTO_LOG_ERROR(LOG, "Could not join ipv4 mdns multicast group.");
     }
 }
@@ -207,7 +212,12 @@ void mdns_update_ipv6_socket_registration(int sock)
     iface = net_if_get_default();
     struct in6_addr addr;
     net_ipv6_addr_create(&addr, 0xff02, 0, 0, 0, 0, 0, 0, 0x00fb);
-    struct net_if_mcast_addr* maddr =  net_if_ipv6_maddr_add(iface, &addr);
+    // The address is already registered when the socket is rebound after the
+    // network was down.
+    struct net_if_mcast_addr* maddr = net_if_ipv6_maddr_lookup(&addr, &iface);
+    if (maddr == NULL) {
+        maddr = net_if_ipv6_maddr_add(iface, &addr);
+    }
     if (maddr == NULL) {
         NABTO_LOG_ERROR(LOG, "Could not add ipv6 multicast address.");
     } else {

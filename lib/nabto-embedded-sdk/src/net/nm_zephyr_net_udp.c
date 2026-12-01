@@ -1,4 +1,5 @@
 #include "nm_zephyr_net_udp.h"
+#include "nm_zephyr_net_mdns_udp_bind.h"
 
 #include <platform/np_logging.h>
 #include <platform/np_util.h>
@@ -79,7 +80,13 @@ np_error_code nm_zephyr_net_udp_up(struct nm_zephyr_net* netCtx, struct np_udp_s
     np_error_code ec = NABTO_EC_OK;
     if (udpSocket->state == NM_ZEPHYR_UDP_SOCKET_STATE_DOWN)
     {
-        ec = nm_zephyr_net_udp_async_bind_port_ec(udpSocket, udpSocket->port);
+        if (udpSocket->bindType == NM_ZEPHYR_UDP_BIND_TYPE_MDNS_IPV4) {
+            ec = nm_zephyr_net_async_bind_mdns_ipv4_ec(udpSocket);
+        } else if (udpSocket->bindType == NM_ZEPHYR_UDP_BIND_TYPE_MDNS_IPV6) {
+            ec = nm_zephyr_net_async_bind_mdns_ipv6_ec(udpSocket);
+        } else {
+            ec = nm_zephyr_net_udp_async_bind_port_ec(udpSocket, udpSocket->port);
+        }
         if (ec == NABTO_EC_OK) {
             nm_zephyr_net_notify(netCtx);
         }
