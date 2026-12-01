@@ -69,6 +69,7 @@ np_error_code nm_zephyr_net_udp_down(struct np_udp_socket *udpSocket)
 {
     if (udpSocket->state == NM_ZEPHYR_UDP_SOCKET_STATE_BOUND) {
         zsock_close(udpSocket->sock);
+        udpSocket->sock = -1;
         udpSocket->state = NM_ZEPHYR_UDP_SOCKET_STATE_DOWN;
     }
     return NABTO_EC_OK;
@@ -128,9 +129,10 @@ np_error_code nm_zephyr_net_udp_async_bind_port_ec(struct np_udp_socket* sock, u
     ec = bind_port(sock, port);
     if (ec != NABTO_EC_OK) {
         zsock_close(sock->sock);
+        sock->sock = -1;
     }
 
-    return NABTO_EC_OK;
+    return ec;
 }
 
 void nm_zephyr_net_udp_async_bind_port(struct np_udp_socket* sock, uint16_t port, struct np_completion_event* completionEvent)
@@ -246,8 +248,10 @@ void nm_zephyr_net_udp_free_socket(struct np_udp_socket* sock)
     nm_zephyr_net_unlock(sock->selectCtx);
 
     nm_zephyr_net_udp_abort(sock);
-    zsock_shutdown(sock->sock, ZSOCK_SHUT_RDWR);
-    zsock_close(sock->sock);
+    if (sock->sock != -1) {
+        zsock_shutdown(sock->sock, ZSOCK_SHUT_RDWR);
+        zsock_close(sock->sock);
+    }
     np_free(sock);
 }
 
@@ -472,34 +476,9 @@ np_error_code create_socket_any(struct np_udp_socket* s)
         return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
     }
 
+    // TODO when sending v6 mapped v4 addresses using send_to then the packet
+    // is not being sent, so only ipv4 sockets are created for now.
     s->type = NABTO_IPV4;
-    s->sock = sock;
-    return NABTO_EC_OK;
-    // TODO when sending v6 mapped v4 addresses using send_to then the packet is not being sent.
-
-    sock = nm_zephyr_net_udp_nonblocking_socket(AF_INET6, SOCK_DGRAM);
-    if (sock == -1) {
-        sock = nm_zephyr_net_udp_nonblocking_socket(AF_INET, SOCK_DGRAM);
-        if (s->sock == -1) {
-            int e = errno;
-            NABTO_LOG_ERROR(LOG, "Unable to create socket: (%i) '%s'.", e, strerror(e));
-            return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
-        } else {
-            NABTO_LOG_WARN(LOG, "IPv4 socket opened since IPv6 socket creation failed");
-            s->type = NABTO_IPV4;
-        }
-    } else {
-        int no = 0;
-        s->type = NABTO_IPV6;
-        if (zsock_setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, (void* ) &no, sizeof(no)))
-        {
-            int e = errno;
-            NABTO_LOG_ERROR(LOG,"Unable to set option: (%i) '%s'.", e, strerror(e));
-
-            zsock_close(s->sock);
-            return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
-        }
-    }
     s->sock = sock;
     return NABTO_EC_OK;
 }

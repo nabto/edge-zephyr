@@ -107,7 +107,7 @@ np_error_code create_event(struct np_event_queue* obj, np_event_callback cb, voi
 
 void destroy_event(struct np_event* event)
 {
-    k_work_cancel_delayable(&event->dWork);
+    cancel_event(event);
     np_free(event);
 }
 
@@ -118,10 +118,7 @@ void post_event(struct np_event* event)
     if (ec == 0) {
         // Double post
         NABTO_LOG_ERROR(LOG, "Double posted event");
-    }
-    if (ec == 1 || ec == 2) {
-        // ok
-    } else {
+    } else if (ec < 0) {
         NABTO_LOG_ERROR(LOG, "k_work_submit failed %d", ec);
     }
 }
@@ -148,27 +145,25 @@ void post_event_no_core_lock(struct np_event* event)
     if (ec == 0) {
         // Double post
         NABTO_LOG_ERROR(LOG, "Double posted event");
-    }
-    if (ec == 1 || ec == 2) {
-        // ok
-    } else {
+    } else if (ec < 0) {
         NABTO_LOG_ERROR(LOG, "k_work_submit failed %d", ec);
     }
 }
 
 void cancel_event(struct np_event* event)
 {
-    k_work_cancel(&event->work);
+    // Cancel the timer first, as its handler submits event->work.
     k_work_cancel_delayable(&event->dWork);
+    k_work_cancel(&event->work);
 }
 
 void post_timed_event(struct np_event* event, uint32_t milliseconds)
 {
     event->lockCore = true;
-    int ec = k_work_schedule(&event->dWork, K_MSEC(milliseconds));
+    int ec = k_work_reschedule(&event->dWork, K_MSEC(milliseconds));
     if (ec == 0 || ec == 1) {
         // ok
     } else {
-        NABTO_LOG_ERROR(LOG, "k_work_schedule failed %d", ec);
+        NABTO_LOG_ERROR(LOG, "k_work_reschedule failed %d", ec);
     }
 }

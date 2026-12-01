@@ -64,6 +64,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv4_ec(struct np_udp_socket* sock)
     if (!init_mdns_ipv4_socket(sock->sock)) {
         NABTO_LOG_ERROR(LOG, "init_mdns_ipv4_socket failed");
         zsock_close(sock->sock);
+        sock->sock = -1;
         return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
     }
 
@@ -100,6 +101,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
 
     if (!init_mdns_ipv6_socket(sock->sock)) {
         zsock_close(sock->sock);
+        sock->sock = -1;
         return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
     }
 
