@@ -36,6 +36,17 @@ enum nm_zephyr_udp_socket_state
     NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED,
 };
 
+/**
+ * How the socket was bound. A socket which goes DOWN is rebound the same way
+ * when the network comes back up.
+ */
+enum nm_zephyr_udp_bind_type
+{
+    NM_ZEPHYR_UDP_BIND_TYPE_PORT,
+    NM_ZEPHYR_UDP_BIND_TYPE_MDNS_IPV4,
+    NM_ZEPHYR_UDP_BIND_TYPE_MDNS_IPV6,
+};
+
 struct np_udp_socket {
     struct nm_zephyr_net* selectCtx;
     int sock;
@@ -44,6 +55,7 @@ struct np_udp_socket {
 
     struct nn_llist_node udpSocketsNode;
     enum nm_zephyr_udp_socket_state state;
+    enum nm_zephyr_udp_bind_type bindType;
     struct nm_zephyr_net_udp_recv_wait_context recv;
 };
 
