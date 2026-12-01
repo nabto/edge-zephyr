@@ -83,7 +83,7 @@ np_error_code nm_zephyr_net_udp_up(struct nm_zephyr_net* netCtx, struct np_udp_s
             nm_zephyr_net_notify(netCtx);
         }
     }
-    return NABTO_EC_OK;
+    return ec;
 }
 
 
@@ -135,6 +135,9 @@ np_error_code nm_zephyr_net_udp_async_bind_port_ec(struct np_udp_socket* sock, u
 
 void nm_zephyr_net_udp_async_bind_port(struct np_udp_socket* sock, uint16_t port, struct np_completion_event* completionEvent)
 {
+    // Remember the requested port such that the socket is rebound to the
+    // same port when the network comes back up.
+    sock->port = port;
     np_error_code ec = nm_zephyr_net_udp_async_bind_port_ec(sock, port);
     np_completion_event_resolve(completionEvent, ec);
 }
