@@ -317,7 +317,7 @@ np_error_code tcp_do_write_ec(struct np_tcp_socket* sock)
     NABTO_LOG_INFO(LOG, "tcp_do_write_ec");
     int sent = zsock_send(sock->fd, sock->write.data, sock->write.dataLength, MSG_NOSIGNAL);
     if (sent < 0) {
-        if (sent == EAGAIN || sent == EWOULDBLOCK) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
             // Wait for next event which triggers write.
             return NABTO_EC_AGAIN;
         } else {
