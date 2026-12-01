@@ -176,7 +176,7 @@ np_error_code async_connect_ec(struct np_tcp_socket* sock, struct np_ip_address*
 
     if (address->type == NABTO_IPV4) {
         s = zsock_socket(AF_INET, type, 0);
-        NABTO_LOG_INFO(LOG, "Trying to make v4 tcp socket status %d");
+        NABTO_LOG_INFO(LOG, "Trying to make v4 tcp socket");
     } else if (address->type == NABTO_IPV6) {
         NABTO_LOG_INFO(LOG, "Trying to make v6 tcp socket");
         s = zsock_socket(AF_INET6, type, 0);

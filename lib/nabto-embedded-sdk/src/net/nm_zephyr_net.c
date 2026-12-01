@@ -56,7 +56,7 @@ np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx)
     ctx->stopped = false;
     ctx->running = false;
     if (zsock_socketpair(AF_LOCAL, SOCK_STREAM, 0, ctx->pipefd) != 0) {
-        NABTO_LOG_ERROR(LOG, "Failed to create pipe %s", errno);
+        NABTO_LOG_ERROR(LOG, "Failed to create pipe (%d) %s", errno, strerror(errno));
         return NABTO_EC_UNKNOWN;
     }
 
