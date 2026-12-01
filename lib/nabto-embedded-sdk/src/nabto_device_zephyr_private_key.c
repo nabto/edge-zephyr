@@ -5,6 +5,8 @@
 
 #include <platform/np_allocator.h>
 
+#include <errno.h>
+
 static char* globalPrivateKey = NULL;
 
 LOG_MODULE_DECLARE(nabto);
@@ -21,13 +23,15 @@ static int private_key_set(const char *name, size_t len_rd,
 
     globalPrivateKey = np_calloc(1, len_rd+1);
     if (globalPrivateKey == NULL) {
-        return 0;
+        return -ENOMEM;
     }
 
 	len = read_cb(cb_arg, globalPrivateKey, len_rd);
 	if (len != len_rd) {
 		LOG_ERR("Failed to decode nabto/private_key (err %zd)", len);
-		return len;
+		np_free(globalPrivateKey);
+		globalPrivateKey = NULL;
+		return len < 0 ? len : -EIO;
 	}
 
 	return 0;
@@ -45,6 +49,7 @@ NabtoDeviceError nabto_device_zephyr_reset_private_key()
     NabtoDeviceError ec = nabto_device_create_private_key(device, &privateKey);
     if (ec == NABTO_DEVICE_EC_OK) {
         np_free(globalPrivateKey);
+        globalPrivateKey = NULL;
         size_t privateKeyLength = strlen(privateKey);
         int error = settings_save_one("nabto/private_key", privateKey, privateKeyLength);
         if (error != 0) {
