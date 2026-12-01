@@ -165,10 +165,10 @@ void cancel_event(struct np_event* event)
 void post_timed_event(struct np_event* event, uint32_t milliseconds)
 {
     event->lockCore = true;
-    int ec = k_work_schedule(&event->dWork, K_MSEC(milliseconds));
+    int ec = k_work_reschedule(&event->dWork, K_MSEC(milliseconds));
     if (ec == 0 || ec == 1) {
         // ok
     } else {
-        NABTO_LOG_ERROR(LOG, "k_work_schedule failed %d", ec);
+        NABTO_LOG_ERROR(LOG, "k_work_reschedule failed %d", ec);
     }
 }
