@@ -112,7 +112,7 @@ void async_resolve(enum dns_query_type type, const char* host, struct np_ip_addr
 
     size_t resolved = 0;
     while (p != NULL) {
-        if (*(ipsResolved) < ipsSize) {
+        if (resolved < ipsSize) {
             if (p->ai_family == AF_INET) {
                 ips[resolved].type = NABTO_IPV4;
                 struct sockaddr_in* addr = (struct sockaddr_in*)p->ai_addr;
