@@ -69,6 +69,7 @@ np_error_code nm_zephyr_net_udp_down(struct np_udp_socket *udpSocket)
 {
     if (udpSocket->state == NM_ZEPHYR_UDP_SOCKET_STATE_BOUND) {
         zsock_close(udpSocket->sock);
+        udpSocket->sock = -1;
         udpSocket->state = NM_ZEPHYR_UDP_SOCKET_STATE_DOWN;
     }
     return NABTO_EC_OK;
@@ -128,9 +129,10 @@ np_error_code nm_zephyr_net_udp_async_bind_port_ec(struct np_udp_socket* sock, u
     ec = bind_port(sock, port);
     if (ec != NABTO_EC_OK) {
         zsock_close(sock->sock);
+        sock->sock = -1;
     }
 
-    return NABTO_EC_OK;
+    return ec;
 }
 
 void nm_zephyr_net_udp_async_bind_port(struct np_udp_socket* sock, uint16_t port, struct np_completion_event* completionEvent)
@@ -246,8 +248,10 @@ void nm_zephyr_net_udp_free_socket(struct np_udp_socket* sock)
     nm_zephyr_net_unlock(sock->selectCtx);
 
     nm_zephyr_net_udp_abort(sock);
-    zsock_shutdown(sock->sock, ZSOCK_SHUT_RDWR);
-    zsock_close(sock->sock);
+    if (sock->sock != -1) {
+        zsock_shutdown(sock->sock, ZSOCK_SHUT_RDWR);
+        zsock_close(sock->sock);
+    }
     np_free(sock);
 }
 
