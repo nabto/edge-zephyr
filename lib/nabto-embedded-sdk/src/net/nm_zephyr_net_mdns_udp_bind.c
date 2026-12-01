@@ -69,6 +69,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv4_ec(struct np_udp_socket* sock)
 
     mdns_update_ipv4_socket_registration(sock->sock);
 
+    sock->state = NM_ZEPHYR_UDP_SOCKET_STATE_BOUND;
     return NABTO_EC_OK;
 }
 
@@ -104,6 +105,7 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
 
     mdns_update_ipv6_socket_registration(sock->sock);
 
+    sock->state = NM_ZEPHYR_UDP_SOCKET_STATE_BOUND;
     return NABTO_EC_OK;
 }
 

@@ -55,7 +55,7 @@ np_error_code nabto_device_platform_init(struct nabto_device_context* device, st
 
     struct np_local_ip localIp = nm_zephyr_net_local_ip_get_impl(&platformAdapter->netCtx);
 
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NET_ROUTE_MCAST)
 
     struct nm_mdns_udp_bind mdnsUdpBind = nm_zephyr_net_mdns_udp_bind_get_impl(&platformAdapter->netCtx);
     ec = nm_mdns_server_init(&platformAdapter->mdnsServer, &eq, &udp, &mdnsUdpBind, &localIp);
@@ -65,7 +65,7 @@ np_error_code nabto_device_platform_init(struct nabto_device_context* device, st
     }
 #endif
 
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NET_ROUTE_MCAST)
     struct np_mdns mdnsImpl = nm_mdns_server_get_impl(&platformAdapter->mdnsServer);
 #endif
     nabto_device_integration_set_udp_impl(device, &udp);
@@ -74,7 +74,7 @@ np_error_code nabto_device_platform_init(struct nabto_device_context* device, st
     nabto_device_integration_set_dns_impl(device, &dns);
     nabto_device_integration_set_event_queue_impl(device, &eq);
     nabto_device_integration_set_local_ip_impl(device, &localIp);
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NET_ROUTE_MCAST)
     nabto_device_integration_set_mdns_impl(device, &mdnsImpl);
 #endif
 
