@@ -118,10 +118,7 @@ void post_event(struct np_event* event)
     if (ec == 0) {
         // Double post
         NABTO_LOG_ERROR(LOG, "Double posted event");
-    }
-    if (ec == 1 || ec == 2) {
-        // ok
-    } else {
+    } else if (ec < 0) {
         NABTO_LOG_ERROR(LOG, "k_work_submit failed %d", ec);
     }
 }
@@ -148,10 +145,7 @@ void post_event_no_core_lock(struct np_event* event)
     if (ec == 0) {
         // Double post
         NABTO_LOG_ERROR(LOG, "Double posted event");
-    }
-    if (ec == 1 || ec == 2) {
-        // ok
-    } else {
+    } else if (ec < 0) {
         NABTO_LOG_ERROR(LOG, "k_work_submit failed %d", ec);
     }
 }

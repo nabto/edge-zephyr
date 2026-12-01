@@ -472,34 +472,9 @@ np_error_code create_socket_any(struct np_udp_socket* s)
         return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
     }
 
+    // TODO when sending v6 mapped v4 addresses using send_to then the packet
+    // is not being sent, so only ipv4 sockets are created for now.
     s->type = NABTO_IPV4;
-    s->sock = sock;
-    return NABTO_EC_OK;
-    // TODO when sending v6 mapped v4 addresses using send_to then the packet is not being sent.
-
-    sock = nm_zephyr_net_udp_nonblocking_socket(AF_INET6, SOCK_DGRAM);
-    if (sock == -1) {
-        sock = nm_zephyr_net_udp_nonblocking_socket(AF_INET, SOCK_DGRAM);
-        if (s->sock == -1) {
-            int e = errno;
-            NABTO_LOG_ERROR(LOG, "Unable to create socket: (%i) '%s'.", e, strerror(e));
-            return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
-        } else {
-            NABTO_LOG_WARN(LOG, "IPv4 socket opened since IPv6 socket creation failed");
-            s->type = NABTO_IPV4;
-        }
-    } else {
-        int no = 0;
-        s->type = NABTO_IPV6;
-        if (zsock_setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, (void* ) &no, sizeof(no)))
-        {
-            int e = errno;
-            NABTO_LOG_ERROR(LOG,"Unable to set option: (%i) '%s'.", e, strerror(e));
-
-            zsock_close(s->sock);
-            return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
-        }
-    }
     s->sock = sock;
     return NABTO_EC_OK;
 }
