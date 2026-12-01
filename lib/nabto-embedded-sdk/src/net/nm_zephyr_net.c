@@ -211,14 +211,17 @@ static void add_tcp_sockets(struct nm_zephyr_net* ctx)
 
 static void nm_zephyr_net_remove_tcp_sockets(struct nm_zephyr_net* ctx)
 {
+    // The core thread appends to tcpSocketsPendingClose under the mutex.
+    nm_zephyr_net_lock(ctx);
     struct nn_llist_iterator it = nn_llist_begin(&ctx->tcpSocketsPendingClose);
     while ( !nn_llist_is_end(&it) ) {
         struct np_tcp_socket* tcpSocket = nn_llist_get_item(&it);
         struct nn_llist_iterator current = it;
         nn_llist_next(&it);
-        nm_zephyr_net_tcp_socket_free_from_poll_loop(tcpSocket);
         nn_llist_erase(&current);
+        nm_zephyr_net_tcp_socket_free_from_poll_loop(tcpSocket);
     }
+    nm_zephyr_net_unlock(ctx);
 }
 
 void nm_zephyr_net_notify(struct nm_zephyr_net* ctx)
