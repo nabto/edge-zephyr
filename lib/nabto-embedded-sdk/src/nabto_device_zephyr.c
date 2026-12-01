@@ -28,6 +28,7 @@ void nabto_device_zephyr_internal_init_logging()
     if (!loggingInitialized) {
         nabto_device_set_log_callback(NULL, nabto_log_output, NULL);
         nabto_device_set_log_level(NULL, "trace");
+        loggingInitialized = true;
     }
 }
 

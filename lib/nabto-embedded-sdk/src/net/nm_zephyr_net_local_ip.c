@@ -11,7 +11,7 @@
 static size_t get_local_ips(struct np_local_ip* obj, struct np_ip_address *addrs, size_t addrsSize);
 
 
-const struct np_local_ip_functions module = {
+static const struct np_local_ip_functions module = {
     .get_local_ips = get_local_ips
 };
 
