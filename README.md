@@ -71,3 +71,23 @@ west build -t run
 
 The repository https://github.com/nabto/edge-zephyr-nrf contains samples for
 Nordic Semiconductor based boards using the nRF Connect SDK.
+
+# Disclaimer
+
+The sample code, software libraries, command line tools, proofs of concept,
+integrations, demos, templates and other related technology in this repository
+(including any of the foregoing provided by Nabto personnel) are provided "as
+is", without warranty of any kind, express or implied. Your use is governed by
+the license in this repository and, where applicable, the relevant written
+agreement between you and Nabto.
+
+You are responsible for testing, securing and optimizing this code as
+appropriate for production-grade use, based on your own quality control
+practices and standards. This includes, but is not limited to, key and
+credential management, secure storage of device and client keys, access
+control, firmware updates and hardening of the target platform. Do not use
+example keys, fingerprints, product IDs or device IDs from the samples in
+production.
+
+Deploying or running these samples may incur charges, for example for Nabto
+Cloud Console usage or for third-party services such as cloud hosting.
