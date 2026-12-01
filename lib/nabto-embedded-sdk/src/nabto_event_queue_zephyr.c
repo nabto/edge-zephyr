@@ -107,7 +107,7 @@ np_error_code create_event(struct np_event_queue* obj, np_event_callback cb, voi
 
 void destroy_event(struct np_event* event)
 {
-    k_work_cancel_delayable(&event->dWork);
+    cancel_event(event);
     np_free(event);
 }
 
@@ -158,8 +158,9 @@ void post_event_no_core_lock(struct np_event* event)
 
 void cancel_event(struct np_event* event)
 {
-    k_work_cancel(&event->work);
+    // Cancel the timer first, as its handler submits event->work.
     k_work_cancel_delayable(&event->dWork);
+    k_work_cancel(&event->work);
 }
 
 void post_timed_event(struct np_event* event, uint32_t milliseconds)
