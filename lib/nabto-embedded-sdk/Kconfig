@@ -3,6 +3,41 @@ config NABTO_EMBEDDED_SDK
 	help
 	  This option enables the nabto embedded sdk library
 
+if NABTO_EMBEDDED_SDK
+
+config NABTO_DEVICE_MAX_INSTANCES
+	int "Maximum number of Nabto device instances"
+	default 1
+	range 1 8
+	help
+	  The number of NabtoDevice instances which can exist at the same
+	  time. Each instance has its own threads, whose stacks are allocated
+	  statically, so each extra instance costs the stack sizes below in
+	  RAM. Creating more instances than this fails with
+	  nabto_device_new() returning NULL.
+
+config NABTO_EVENT_QUEUE_THREAD_STACK_SIZE
+	int "Stack size of the Nabto event queue thread"
+	default 8192
+	help
+	  All Nabto core callbacks run on this thread, including DTLS
+	  handshakes and ECDSA operations, and application callbacks
+	  registered with nabto_device_future_set_callback.
+
+config NABTO_EVENT_QUEUE_THREAD_PRIORITY
+	int "Priority of the Nabto event queue thread"
+	default 5
+
+config NABTO_NETWORK_THREAD_STACK_SIZE
+	int "Stack size of the Nabto network poll thread"
+	default 2048
+
+config NABTO_NETWORK_THREAD_PRIORITY
+	int "Priority of the Nabto network poll thread"
+	default 2
+
+endif # NABTO_EMBEDDED_SDK
+
 module = NABTO
 module-str = Nabto
 source "subsys/logging/Kconfig.template.log_config"
