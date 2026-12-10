@@ -30,7 +30,7 @@ struct nabto_device_platform_zephyr {
     struct nm_zephyr_net netCtx;
     struct nabto_event_queue_zephyr eventQueueZephyr;
     struct nm_zephyr_dns_resolver dnsResolver;
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NABTO_MDNS)
     bool mdnsInitialized;
     struct nm_mdns_server mdnsServer;
 #endif
@@ -79,7 +79,7 @@ np_error_code nabto_device_platform_init(struct nabto_device_context* device, st
 
     struct np_local_ip localIp = nm_zephyr_net_local_ip_get_impl(&platformAdapter->netCtx);
 
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NABTO_MDNS)
     struct nm_mdns_udp_bind mdnsUdpBind = nm_zephyr_net_mdns_udp_bind_get_impl(&platformAdapter->netCtx);
     ec = nm_mdns_server_init(&platformAdapter->mdnsServer, &eq, &udp, &mdnsUdpBind, &localIp);
     if (ec != NABTO_EC_OK) {
@@ -111,7 +111,7 @@ np_error_code nabto_device_platform_init(struct nabto_device_context* device, st
     nabto_device_integration_set_dns_impl(device, &dns);
     nabto_device_integration_set_event_queue_impl(device, &eq);
     nabto_device_integration_set_local_ip_impl(device, &localIp);
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NABTO_MDNS)
     nabto_device_integration_set_mdns_impl(device, &mdnsImpl);
 #endif
 
@@ -130,7 +130,7 @@ void nabto_device_platform_deinit(struct nabto_device_context* device)
     // Stops anything still running if stop_blocking was not called.
     nabto_device_platform_stop_blocking(device);
 
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NABTO_MDNS)
     if (platformAdapter->mdnsInitialized) {
         nm_mdns_server_deinit(&platformAdapter->mdnsServer);
     }
@@ -149,7 +149,7 @@ void nabto_device_platform_deinit(struct nabto_device_context* device)
  */
 void nabto_device_platform_close(struct nabto_device_context* device, struct np_completion_event* closeEvent)
 {
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NABTO_MDNS)
     struct nabto_device_platform_zephyr* platformAdapter = nabto_device_integration_get_platform_data(device);
     if (platformAdapter != NULL && platformAdapter->mdnsInitialized) {
         nm_mdns_server_close(&platformAdapter->mdnsServer, closeEvent);
@@ -175,7 +175,7 @@ void nabto_device_platform_stop_blocking(struct nabto_device_context* device)
     }
     platformAdapter->stopped = true;
 
-#if defined(NET_ROUTE_MCAST)
+#if defined(CONFIG_NABTO_MDNS)
     if (platformAdapter->mdnsInitialized) {
         nm_mdns_server_stop(&platformAdapter->mdnsServer);
     }

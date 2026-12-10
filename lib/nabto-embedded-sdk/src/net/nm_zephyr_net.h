@@ -43,6 +43,9 @@ struct np_udp_socket {
     // network comes back up.
     uint16_t port;
     enum np_ip_address_type type;
+    // True for mDNS sockets, which are bound to the mDNS port and joined to
+    // the mDNS multicast group.
+    bool mdns;
 
     struct nn_llist_node udpSocketsNode;
     enum nm_zephyr_udp_socket_state state;

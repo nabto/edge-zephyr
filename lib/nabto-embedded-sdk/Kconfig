@@ -36,6 +36,17 @@ config NABTO_NETWORK_THREAD_PRIORITY
 	int "Priority of the Nabto network poll thread"
 	default 2
 
+config NABTO_MDNS
+	bool "Make the device discoverable with mDNS"
+	default y if NET_IPV4_IGMP || NET_IPV6_MLD
+	help
+	  Runs the Nabto mDNS server, so clients on the local network can
+	  discover the device. The device joins 224.0.0.251 and ff02::fb on
+	  every network interface. IPv4 needs CONFIG_NET_IPV4_IGMP. Each group
+	  uses a slot of CONFIG_NET_IF_MCAST_IPV4_ADDR_COUNT or
+	  CONFIG_NET_IF_MCAST_IPV6_ADDR_COUNT, and the two mDNS sockets count
+	  towards CONFIG_NET_SOCKETS_POLL_MAX.
+
 config NABTO_DNS_THREAD_STACK_SIZE
 	int "Stack size of the Nabto DNS resolver thread"
 	default 4096
