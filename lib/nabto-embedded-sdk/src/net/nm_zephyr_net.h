@@ -102,14 +102,15 @@ struct nm_zephyr_net {
     // we cannot close a socket which is in use by poll so defer the operation to the poll operation.
     struct nn_llist tcpSocketsPendingClose;
 
-    //pthread_t thread;
+    struct k_thread thread;
     // synchronize core thread and select thread access to the list of sockets.
     struct k_mutex mutex;
-    //pthread_mutex_t mutex;
+    bool initialized;
     bool stopped;
     bool running;
     struct k_timer socketRecreateTimer;
     struct k_work socketRecreateWork;
+    struct k_work_sync socketRecreateWorkSync;
 };
 
 /**
@@ -118,8 +119,17 @@ struct nm_zephyr_net {
 np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx);
 void nm_zephyr_net_deinit(struct nm_zephyr_net* ctx);
 
-void nm_zephyr_net_run(struct nm_zephyr_net* ctx);
-void nm_zephyr_net_stop(struct nm_zephyr_net* ctx);
+/**
+ * Start the network thread on the stack belonging to the given instance slot,
+ * see nabto_instance_slot_zephyr.h.
+ */
+np_error_code nm_zephyr_net_run(struct nm_zephyr_net* ctx, int slot);
+
+/**
+ * Stop the socket recreate timer and the network thread, and wait for the
+ * thread to exit. No socket operation is completed after this returns.
+ */
+void nm_zephyr_net_stop_blocking(struct nm_zephyr_net* ctx);
 
 
 

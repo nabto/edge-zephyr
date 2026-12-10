@@ -25,10 +25,9 @@ static void nm_zephyr_net_read(struct nm_zephyr_net* ctx, int nfds);
 static void add_pipes(struct nm_zephyr_net* ctx);
 static void add_tcp_sockets(struct nm_zephyr_net* ctx);
 static void add_udp_sockets(struct nm_zephyr_net* ctx);
+static void nm_zephyr_net_remove_tcp_sockets(struct nm_zephyr_net* ctx);
 
-#define NM_ZEPHYR_NET_STACK_SIZE 2048
-K_THREAD_STACK_DEFINE(stackData, NM_ZEPHYR_NET_STACK_SIZE);
-struct k_thread threadData;
+K_THREAD_STACK_ARRAY_DEFINE(nmZephyrNetStacks, CONFIG_NABTO_DEVICE_MAX_INSTANCES, CONFIG_NABTO_NETWORK_THREAD_STACK_SIZE);
 
 
 /**
@@ -47,6 +46,10 @@ static void socketRecreateWorkHandler(struct k_work *work);
 /**
  * Api functions start
  */
+/**
+ * The context must be zero initialized before init is called, deinit and
+ * stop_blocking do nothing for a context which was not initialized.
+ */
 np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx)
 {
     nn_llist_init(&ctx->udpSockets);
@@ -55,10 +58,15 @@ np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx)
     k_mutex_init(&ctx->mutex);
     ctx->stopped = false;
     ctx->running = false;
+    ctx->pipefd[0] = -1;
+    ctx->pipefd[1] = -1;
     if (zsock_socketpair(AF_LOCAL, SOCK_STREAM, 0, ctx->pipefd) != 0) {
         NABTO_LOG_ERROR(LOG, "Failed to create pipe (%d) %s", errno, strerror(errno));
+        ctx->pipefd[0] = -1;
+        ctx->pipefd[1] = -1;
         return NABTO_EC_UNKNOWN;
     }
+    ctx->initialized = true;
 
     k_timer_init(&ctx->socketRecreateTimer, socketRecreateTimerExpire, NULL);
     k_timer_start(&ctx->socketRecreateTimer, K_SECONDS(10), K_SECONDS(10));
@@ -69,31 +77,50 @@ np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx)
 
 void nm_zephyr_net_deinit(struct nm_zephyr_net* ctx)
 {
-    k_timer_stop(&ctx->socketRecreateTimer);
-    nm_zephyr_net_stop(ctx);
-
-    if (ctx->running) {
-        k_thread_join(&threadData, K_FOREVER);
-        ctx->running = false;
+    if (!ctx->initialized) {
+        return;
     }
+    nm_zephyr_net_stop_blocking(ctx);
     zsock_close(ctx->pipefd[0]);
     zsock_close(ctx->pipefd[1]);
+    ctx->initialized = false;
 }
 
-void nm_zephyr_net_run(struct nm_zephyr_net* ctx)
+np_error_code nm_zephyr_net_run(struct nm_zephyr_net* ctx, int slot)
 {
-    k_thread_create(&threadData, stackData, K_THREAD_STACK_SIZEOF(stackData), network_thread,
+    if (slot < 0 || slot >= CONFIG_NABTO_DEVICE_MAX_INSTANCES) {
+        return NABTO_EC_INVALID_ARGUMENT;
+    }
+    k_tid_t tid = k_thread_create(&ctx->thread, nmZephyrNetStacks[slot],
+        K_THREAD_STACK_SIZEOF(nmZephyrNetStacks[slot]), network_thread,
         ctx, NULL, NULL,
-        2 /** TODO thread priority */, 0, K_NO_WAIT);
+        CONFIG_NABTO_NETWORK_THREAD_PRIORITY, 0, K_NO_WAIT);
+    k_thread_name_set(tid, "nabto_network");
     ctx->running = true;
+    return NABTO_EC_OK;
 }
 
-void nm_zephyr_net_stop(struct nm_zephyr_net* ctx)
+void nm_zephyr_net_stop_blocking(struct nm_zephyr_net* ctx)
 {
+    if (!ctx->initialized) {
+        return;
+    }
+    // Stop the socket recreate timer before its work item is cancelled, as
+    // the timer submits the work item.
+    k_timer_stop(&ctx->socketRecreateTimer);
+    k_work_cancel_sync(&ctx->socketRecreateWork, &ctx->socketRecreateWorkSync);
+
     nm_zephyr_net_lock(ctx);
     ctx->stopped = true;
     nm_zephyr_net_unlock(ctx);
     nm_zephyr_net_notify(ctx);
+
+    if (ctx->running) {
+        k_thread_join(&ctx->thread, K_FOREVER);
+        ctx->running = false;
+    }
+    // Sockets which were destroyed after the last iteration of the poll loop.
+    nm_zephyr_net_remove_tcp_sockets(ctx);
 }
 
 int nm_zephyr_net_inf_wait(struct nm_zephyr_net* ctx)

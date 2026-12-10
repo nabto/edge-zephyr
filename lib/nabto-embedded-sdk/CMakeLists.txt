@@ -13,6 +13,7 @@ set(src
     src/nabto_platform_zephyr.c
     src/nabto_mutex_zephyr.c
     src/nabto_event_queue_zephyr.c
+    src/nabto_instance_slot_zephyr.c
     src/net/nm_zephyr_net_mdns_udp_bind.c
     src/net/nm_zephyr_net_tcp.c
     src/net/nm_zephyr_net_udp.c
@@ -25,6 +26,7 @@ set(src
     src/nabto_device_zephyr_private_key.c
     src/nm_file_zephyr.c
     ${ne_required_src_no_tls}
+    ${ne_event_queue_src}
     ${ne_mbedtls_module_src}
     ${ne_api_test_src}
     ${ne_modules_mdns_src}
