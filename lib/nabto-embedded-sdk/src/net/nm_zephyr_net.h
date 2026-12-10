@@ -100,6 +100,14 @@ struct nm_zephyr_net {
     struct zsock_pollfd pollfds[CONFIG_NET_SOCKETS_POLL_MAX];
     struct pollfd_info pollfdInfo[CONFIG_NET_SOCKETS_POLL_MAX];
     size_t usedPollfds;
+    // zsock_poll takes at most CONFIG_NET_SOCKETS_POLL_MAX events, where
+    // POLLIN and POLLOUT on a socket count as one each.
+    size_t usedPollEvents;
+    // True if some sockets did not fit in the poll set. They are then polled
+    // in turns: the next poll set starts with the first socket left out.
+    bool pollSetFull;
+    size_t pollStart;
+    bool pollLimitLogged;
 
     int pipefd[2];
     struct nn_llist udpSockets;
