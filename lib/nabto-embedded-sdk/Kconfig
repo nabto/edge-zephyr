@@ -1,7 +1,16 @@
 config NABTO_EMBEDDED_SDK
 	bool "nabto embedded sdk Support"
+	depends on NET_SOCKETS
+	depends on NET_SOCKETPAIR
+	depends on MBEDTLS
 	help
-	  This option enables the nabto embedded sdk library
+	  This option enables the nabto embedded sdk library.
+
+	  It needs BSD sockets with socketpair, and mbedTLS with DTLS, ECDH,
+	  ECDSA and the secp256r1 curve (see the samples' prj.conf).
+	  nabto_device_zephyr_load_private_key and
+	  nabto_device_zephyr_reset_private_key need CONFIG_SETTINGS, and
+	  nm_fs_zephyr_get_impl needs CONFIG_FILE_SYSTEM.
 
 if NABTO_EMBEDDED_SDK
 
