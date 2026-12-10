@@ -106,11 +106,19 @@ void main(void)
     ec = nabto_device_set_device_id(device, CONFIG_THERMOSTAT_DEVICE_ID);
     ASSERT_NABTO_EC(ec);
 
+    // Checked at run time, not with __ASSERT, so a bad key is reported
+    // even when CONFIG_ASSERT is off.
     uint8_t key[32];
-    __ASSERT(strlen(CONFIG_THERMOSTAT_PRIVATE_KEY) == 64, "CONFIG_SIMPLE_COAP_PRIVATE_KEY should be 64 hex characters");
-    size_t convertedLength = hex2bin(CONFIG_THERMOSTAT_PRIVATE_KEY, strlen(CONFIG_THERMOSTAT_PRIVATE_KEY), key, sizeof(key));
-    __ASSERT(convertedLength == sizeof(key), "Could not parse the hex string CONFIG_THERMOSTAT_PRIVATE_KEY");
+    if (strlen(CONFIG_THERMOSTAT_PRIVATE_KEY) != 2 * sizeof(key) ||
+        hex2bin(CONFIG_THERMOSTAT_PRIVATE_KEY, strlen(CONFIG_THERMOSTAT_PRIVATE_KEY), key, sizeof(key)) != sizeof(key)) {
+        LOG_ERR("CONFIG_THERMOSTAT_PRIVATE_KEY must be 64 hex characters");
+        return;
+    }
     ec = nabto_device_set_private_key_secp256r1(device, key, sizeof(key));
+    if (ec != NABTO_DEVICE_EC_OK) {
+        LOG_ERR("Could not set the private key: %s", nabto_device_error_get_message(ec));
+        return;
+    }
 
     ec = nabto_device_enable_mdns(device);
     if (ec == NABTO_DEVICE_EC_OK) {
