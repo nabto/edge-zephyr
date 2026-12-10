@@ -2,20 +2,22 @@ mainmenu "Nabto Edge Simple Coap Demo"
 
 config SIMPLE_COAP_PRODUCT_ID
 	string "nabto product id"
-	default "pr-123"
+	default ""
 	help
-	  The nabto product id to use
+	  The product id of the device in the Nabto Cloud Console. Required.
 
 config SIMPLE_COAP_DEVICE_ID
 	string "nabto device id"
-	default "de-123"
+	default ""
 	help
-	  The nabto device id to use
+	  The device id of the device in the Nabto Cloud Console. Required.
 
 config SIMPLE_COAP_PRIVATE_KEY
     string "nabto device key"
 	default ""
 	help
-	  The nabto device key as a hex encoded 256bit random number
+	  The nabto device key as a hex encoded 256bit random number. Leave
+	  it empty to let the device create its own key on the first boot and
+	  keep it in settings; the device prints its fingerprint at startup.
 
 source "Kconfig.zephyr"

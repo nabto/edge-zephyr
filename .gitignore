@@ -2,3 +2,5 @@ build
 .gdb_history
 build_native
 flash.bin
+# Local device identity, see "Device identity" in README.md
+samples/*/my-device.conf

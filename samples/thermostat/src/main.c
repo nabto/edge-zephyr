@@ -100,25 +100,45 @@ void main(void)
 
     __ASSERT(device != NULL, "Device is NULL");
 
+    // The key from CONFIG_THERMOSTAT_PRIVATE_KEY if it is set, otherwise this device's own
+    // key, created on the first boot and kept in settings.
+    if (strlen(CONFIG_THERMOSTAT_PRIVATE_KEY) > 0) {
+        // Checked at run time, not with __ASSERT, so a bad key is reported
+        // even when CONFIG_ASSERT is off.
+        uint8_t key[32];
+        if (strlen(CONFIG_THERMOSTAT_PRIVATE_KEY) != 2 * sizeof(key) ||
+            hex2bin(CONFIG_THERMOSTAT_PRIVATE_KEY, strlen(CONFIG_THERMOSTAT_PRIVATE_KEY), key, sizeof(key)) != sizeof(key)) {
+            LOG_ERR("CONFIG_THERMOSTAT_PRIVATE_KEY must be 64 hex characters");
+            return;
+        }
+        ec = nabto_device_set_private_key_secp256r1(device, key, sizeof(key));
+        if (ec != NABTO_DEVICE_EC_OK) {
+            LOG_ERR("Could not set the private key: %s", nabto_device_error_get_message(ec));
+            return;
+        }
+    } else {
+        ec = nabto_device_zephyr_load_private_key(device);
+        if (ec != NABTO_DEVICE_EC_OK) {
+            LOG_ERR("Could not load or create the private key: %s", nabto_device_error_get_message(ec));
+            return;
+        }
+    }
+
+    char* fp = NULL;
+    ec = nabto_device_get_device_fingerprint(device, &fp);
+    ASSERT_NABTO_EC(ec);
+    LOG_INF("Device fingerprint: %s", fp);
+    nabto_device_string_free(fp);
+
+    if (strlen(CONFIG_THERMOSTAT_PRODUCT_ID) == 0 || strlen(CONFIG_THERMOSTAT_DEVICE_ID) == 0) {
+        LOG_ERR("Set CONFIG_THERMOSTAT_PRODUCT_ID and CONFIG_THERMOSTAT_DEVICE_ID to a device created in the Nabto Cloud Console with the fingerprint above, see the README");
+        return;
+    }
     ec = nabto_device_set_product_id(device, CONFIG_THERMOSTAT_PRODUCT_ID);
     ASSERT_NABTO_EC(ec);
 
     ec = nabto_device_set_device_id(device, CONFIG_THERMOSTAT_DEVICE_ID);
     ASSERT_NABTO_EC(ec);
-
-    // Checked at run time, not with __ASSERT, so a bad key is reported
-    // even when CONFIG_ASSERT is off.
-    uint8_t key[32];
-    if (strlen(CONFIG_THERMOSTAT_PRIVATE_KEY) != 2 * sizeof(key) ||
-        hex2bin(CONFIG_THERMOSTAT_PRIVATE_KEY, strlen(CONFIG_THERMOSTAT_PRIVATE_KEY), key, sizeof(key)) != sizeof(key)) {
-        LOG_ERR("CONFIG_THERMOSTAT_PRIVATE_KEY must be 64 hex characters");
-        return;
-    }
-    ec = nabto_device_set_private_key_secp256r1(device, key, sizeof(key));
-    if (ec != NABTO_DEVICE_EC_OK) {
-        LOG_ERR("Could not set the private key: %s", nabto_device_error_get_message(ec));
-        return;
-    }
 
     ec = nabto_device_enable_mdns(device);
     if (ec == NABTO_DEVICE_EC_OK) {
@@ -137,12 +157,7 @@ void main(void)
     ec = nabto_device_future_wait(future);
     ASSERT_NABTO_EC(ec);
 
-    char* fp = NULL;
-    ec = nabto_device_get_device_fingerprint(device, &fp);
-    ASSERT_NABTO_EC(ec);
-
-    LOG_INF("Nabto Device has been started with fingerprint %s", fp);
-    nabto_device_string_free(fp);
+    LOG_INF("Nabto Device has been started");
 
     struct nm_fs fileImpl = nm_fs_zephyr_get_impl();
 
