@@ -96,6 +96,12 @@ static enum nm_fs_error read_file(void* impl, const char* path, void* buffer, si
     return status;
 }
 
+/**
+ * Replace a file. On LittleFS this is atomic: the new content is only
+ * committed when the file is closed, so a failed write leaves the old file.
+ * File systems which write in place, such as FAT, can leave a partly written
+ * file.
+ */
 static enum nm_fs_error write_file(void* impl, const char* path, const uint8_t* content, size_t contentSize)
 {
     struct fs_file_t f;
@@ -115,6 +121,10 @@ static enum nm_fs_error write_file(void* impl, const char* path, const uint8_t* 
         status = NM_FS_TRUNCATED;
     }
 
-    fs_close(&f);
+    // LittleFS commits the file when it is closed, and can fail there.
+    int closeError = fs_close(&f);
+    if (status == NM_FS_OK && closeError != 0) {
+        status = NM_FS_UNKNOWN;
+    }
     return status;
 }
