@@ -129,18 +129,25 @@ void nm_zephyr_net_tcp_handle_poll_events(struct np_tcp_socket* s, struct zsock_
     if ((pollfd->revents & ZSOCK_POLLNVAL) != 0) {
         NABTO_LOG_ERROR(LOG, "The socket is invalid. %d", s->fd);
         handle_poll_error(s, NABTO_EC_INVALID_SOCKET);
-    } else if ((pollfd->revents & ZSOCK_POLLHUP) != 0) {
-        NABTO_LOG_ERROR(LOG, "The socket has receivec POLLHUP. %d", s->fd);
-        // this is handled in the subsequent read(s).
     } else if ((pollfd->revents & ZSOCK_POLLERR) != 0) {
-        NABTO_LOG_ERROR(LOG, "The socket has receivec POLLERR. %d", s->fd);
+        NABTO_LOG_ERROR(LOG, "The socket has received POLLERR. %d", s->fd);
         handle_poll_error(s, NABTO_EC_UNKNOWN);
     }
 
-    bool read = (pollfd->revents & ZSOCK_POLLIN) != 0;
-    bool write = (pollfd->revents & ZSOCK_POLLOUT) != 0;
+    // POLLHUP: the peer has closed its side of the connection. From then on
+    // Zephyr's TCP reports POLLHUP at once on every poll and never POLLOUT,
+    // so the pending operations are completed now, or the network thread
+    // would poll the socket in a busy loop.
+    bool hangup = (pollfd->revents & ZSOCK_POLLHUP) != 0;
+    if (hangup) {
+        NABTO_LOG_TRACE(LOG, "The peer has closed the connection. %d", s->fd);
+    }
+
+    bool read = (pollfd->revents & ZSOCK_POLLIN) != 0 || hangup;
+    bool write = (pollfd->revents & ZSOCK_POLLOUT) != 0 || hangup;
 
     if (read) {
+        // Returns the remaining data, then EOF.
         tcp_do_read(s);
     }
     if (write) {
@@ -149,6 +156,13 @@ void nm_zephyr_net_tcp_handle_poll_events(struct np_tcp_socket* s, struct zsock_
         }
         if (s->write.completionEvent) {
             tcp_do_write(s);
+        }
+        if (hangup && s->write.completionEvent) {
+            // The rest cannot be written without POLLOUT.
+            NABTO_LOG_TRACE(LOG, "Cannot complete the write after the peer closed the connection. %d", s->fd);
+            struct np_completion_event* ev = s->write.completionEvent;
+            s->write.completionEvent = NULL;
+            np_completion_event_resolve(ev, NABTO_EC_ABORTED);
         }
     }
 }
