@@ -7,6 +7,11 @@
 
 LOG_MODULE_REGISTER(nabto, CONFIG_NABTO_LOG_LEVEL);
 
+// The application, the shell and the private key functions can all ask for
+// the default device or set up logging, from different threads.
+K_MUTEX_DEFINE(defaultInstanceMutex);
+K_MUTEX_DEFINE(loggingMutex);
+
 static void nabto_log_output(NabtoDeviceLogMessage* msg, void* data);
 
 void nabto_log_output(NabtoDeviceLogMessage* msg, void* data)
@@ -25,21 +30,28 @@ void nabto_log_output(NabtoDeviceLogMessage* msg, void* data)
 void nabto_device_zephyr_internal_init_logging()
 {
     static bool loggingInitialized = false;
+    k_mutex_lock(&loggingMutex, K_FOREVER);
     if (!loggingInitialized) {
         nabto_device_set_log_callback(NULL, nabto_log_output, NULL);
         nabto_device_set_log_level(NULL, "trace");
         loggingInitialized = true;
     }
+    k_mutex_unlock(&loggingMutex);
 }
 
 NabtoDevice* nabto_device_zephyr_get_default_instance()
 {
-    static bool initialized = false;
     static NabtoDevice* device = NULL;
-    if (!initialized) {
+    k_mutex_lock(&defaultInstanceMutex, K_FOREVER);
+    if (device == NULL) {
         nabto_device_zephyr_internal_init_logging();
+        // A failure is not remembered, so a later call tries again.
         device = nabto_device_new();
-        initialized = true;
+        if (device == NULL) {
+            LOG_ERR("Could not create the default Nabto device");
+        }
     }
-    return device;
+    NabtoDevice* result = device;
+    k_mutex_unlock(&defaultInstanceMutex);
+    return result;
 }

@@ -5,6 +5,11 @@
 
 #include <modules/fs/nm_fs.h>
 
+/**
+ * Get the default device, created on the first call. Safe to call from any
+ * thread. Returns NULL if the device cannot be created; a later call tries
+ * again.
+ */
 NabtoDevice* nabto_device_zephyr_get_default_instance();
 
 NabtoDeviceError nabto_device_zephyr_reset_private_key();
