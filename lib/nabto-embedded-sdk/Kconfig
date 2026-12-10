@@ -36,6 +36,17 @@ config NABTO_NETWORK_THREAD_PRIORITY
 	int "Priority of the Nabto network poll thread"
 	default 2
 
+config NABTO_DNS_THREAD_STACK_SIZE
+	int "Stack size of the Nabto DNS resolver thread"
+	default 4096
+	help
+	  DNS lookups run zsock_getaddrinfo on this thread, so a slow DNS
+	  server does not block the Nabto event queue.
+
+config NABTO_DNS_THREAD_PRIORITY
+	int "Priority of the Nabto DNS resolver thread"
+	default 5
+
 endif # NABTO_EMBEDDED_SDK
 
 module = NABTO
