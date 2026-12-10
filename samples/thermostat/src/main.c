@@ -162,6 +162,10 @@ void main(void)
     struct nm_fs fileImpl = nm_fs_zephyr_get_impl();
 
     struct thermostat_iam thermostatIam;
+    // Demo only: on the first boot this writes the SDK example's default
+    // IAM state, where anyone on the local network can pair and every
+    // paired user becomes Administrator. See "Thermostat pairing" in the
+    // README.
     thermostat_iam_init(&thermostatIam, device, &fileImpl, iamStateFile, NULL);
     if (!thermostat_iam_load_state(&thermostatIam)) {
         LOG_ERR("Could not load the IAM state from %s", iamStateFile);
