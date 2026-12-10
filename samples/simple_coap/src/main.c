@@ -5,17 +5,9 @@
 #include <nabto/nabto_device_experimental.h>
 #include <nabto/nabto_device_zephyr.h>
 
-#if IS_ENABLED(CONFIG_SETTINGS_FS)
-#include <zephyr/fs/fs.h>
-#include <zephyr/fs/littlefs.h>
-#endif
-
 #include <stdio.h>
 
 LOG_MODULE_REGISTER(main);
-
-#define STORAGE_PARTITION	storage_partition
-#define STORAGE_PARTITION_ID	FIXED_PARTITION_ID(STORAGE_PARTITION)
 
 
 static const char* coapPath[] = { "hello-world", NULL };
@@ -23,43 +15,8 @@ static const char* helloWorld = "Hello World from zephyr";
 
 #define ASSERT_NABTO_EC(ec) __ASSERT(ec == NABTO_DEVICE_EC_OK, "Call failed %s", nabto_device_error_get_message(ec))
 
-static void init_fs()
-{
-#if IS_ENABLED(CONFIG_SETTINGS_FS)
-    int rc;
-    FS_LITTLEFS_DECLARE_DEFAULT_CONFIG(cstorage);
-
-    /* mounting info */
-    static struct fs_mount_t littlefs_mnt = {
-        .type = FS_LITTLEFS,
-        .fs_data = &cstorage,
-        .storage_dev = (void *)STORAGE_PARTITION_ID,
-        .mnt_point = "/ff"};
-
-    rc = fs_mount(&littlefs_mnt);
-    if (rc != 0)
-    {
-        printk("mounting littlefs error: [%d]\n", rc);
-    }
-    else
-    {
-
-        rc = fs_unlink(CONFIG_SETTINGS_FS_FILE);
-        if ((rc != 0) && (rc != -ENOENT))
-        {
-            printk("can't delete config file%d\n", rc);
-        }
-        else
-        {
-            printk("FS initialized: OK\n");
-        }
-    }
-#endif
-}
-
 int main(void)
 {
-    init_fs();
     int status;
     status = settings_subsys_init();
     if (status != 0) {
