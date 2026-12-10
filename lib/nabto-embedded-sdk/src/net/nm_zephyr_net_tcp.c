@@ -5,7 +5,9 @@
 #include <platform/np_completion_event.h>
 #include <platform/np_allocator.h>
 
-#include <fcntl.h>
+// Zephyr sockets use these O_NONBLOCK/F_SETFL values, which differ from the
+// host libc values on native_sim (CONFIG_EXTERNAL_LIBC).
+#include <zephyr/posix/fcntl.h>
 #include <zephyr/net/socket.h>
 
 #define LOG NABTO_LOG_MODULE_TCP
@@ -21,6 +23,7 @@ static void async_write(struct np_tcp_socket* sock, const void* data, size_t dat
 static void async_read(struct np_tcp_socket* sock, void* buffer, size_t bufferLength, size_t* readLength, struct np_completion_event* completionEvent);
 static void tcp_shutdown(struct np_tcp_socket* sock);
 static void tcp_abort(struct np_tcp_socket* sock);
+static void abort_locked(struct np_tcp_socket* sock);
 
 static void is_connected(struct np_tcp_socket* sock);
 static void tcp_do_write(struct np_tcp_socket* sock);
@@ -46,27 +49,29 @@ struct np_tcp nm_zephyr_net_tcp_get_impl(struct nm_zephyr_net* ctx)
 
 void nm_zephyr_net_tcp_free_socket(struct np_tcp_socket* sock)
 {
-    nm_zephyr_net_lock(sock->selectCtx);
+    struct nm_zephyr_net* ctx = sock->selectCtx;
+    nm_zephyr_net_lock(ctx);
     nn_llist_erase_node(&sock->tcpSocketsNode);
-    nm_zephyr_net_unlock(sock->selectCtx);
-
-    tcp_abort(sock);
-    zsock_shutdown(sock->fd, ZSOCK_SHUT_RDWR);
-
-    nm_zephyr_net_lock(sock->selectCtx);
+    abort_locked(sock);
     // add the socket to a list for pending close such that we do not close a socket while it is being polled on.
-    nn_llist_append(&sock->selectCtx->tcpSocketsPendingClose, &sock->tcpSocketsNode, sock);
-    nm_zephyr_net_unlock(sock->selectCtx);
+    nn_llist_append(&ctx->tcpSocketsPendingClose, &sock->tcpSocketsNode, sock);
+    nm_zephyr_net_unlock(ctx);
+    // Wake the network thread so it closes and frees the socket.
+    nm_zephyr_net_notify(ctx);
 }
 
 void nm_zephyr_net_tcp_socket_free_from_poll_loop(struct np_tcp_socket* tcpSocket)
 {
-    NABTO_LOG_INFO(LOG, "nm_zephyr_net_tcp_socket_free_from_poll_loop");
-    zsock_close(tcpSocket->fd);
+    if (tcpSocket->fd != -1) {
+        zsock_close(tcpSocket->fd);
+    }
     np_free(tcpSocket);
 }
 
 
+/**
+ * Called by the network thread with the net mutex held.
+ */
 bool nm_zephyr_net_tcp_add_to_poll(struct np_tcp_socket* s, struct zsock_pollfd* pollfd)
 {
     if (s->fd == -1) {
@@ -109,8 +114,18 @@ void handle_poll_error(struct np_tcp_socket* s, np_error_code ec)
     }
 }
 
+/**
+ * Called by the network thread with the net mutex held.
+ */
 void nm_zephyr_net_tcp_handle_poll_events(struct np_tcp_socket* s, struct zsock_pollfd* pollfd)
 {
+    // A pending connect is completed from SO_ERROR, so a refused connection
+    // is reported as such and not as a generic poll error.
+    if (s->connect.completionEvent != NULL &&
+        (pollfd->revents & (ZSOCK_POLLOUT | ZSOCK_POLLERR | ZSOCK_POLLHUP)) != 0) {
+        is_connected(s);
+    }
+
     if ((pollfd->revents & ZSOCK_POLLNVAL) != 0) {
         NABTO_LOG_ERROR(LOG, "The socket is invalid. %d", s->fd);
         handle_poll_error(s, NABTO_EC_INVALID_SOCKET);
@@ -176,9 +191,9 @@ np_error_code async_connect_ec(struct np_tcp_socket* sock, struct np_ip_address*
 
     if (address->type == NABTO_IPV4) {
         s = zsock_socket(AF_INET, type, 0);
-        NABTO_LOG_INFO(LOG, "Trying to make v4 tcp socket");
+        NABTO_LOG_TRACE(LOG, "Trying to make v4 tcp socket");
     } else if (address->type == NABTO_IPV6) {
-        NABTO_LOG_INFO(LOG, "Trying to make v6 tcp socket");
+        NABTO_LOG_TRACE(LOG, "Trying to make v6 tcp socket");
         s = zsock_socket(AF_INET6, type, 0);
     } else {
         return NABTO_EC_NOT_SUPPORTED;
@@ -187,6 +202,10 @@ np_error_code async_connect_ec(struct np_tcp_socket* sock, struct np_ip_address*
         return NABTO_EC_UNKNOWN;
     }
 
+    if (sock->fd != -1) {
+        // A previous connect attempt on this socket failed.
+        zsock_close(sock->fd);
+    }
     sock->fd = s;
 
     int flags;
@@ -242,6 +261,8 @@ np_error_code async_connect_ec(struct np_tcp_socket* sock, struct np_ip_address*
         } else {
             if (errno == EINPROGRESS || errno == EWOULDBLOCK) {
                 // OK
+            } else if (errno == ECONNREFUSED) {
+                return NABTO_EC_ABORTED;
             } else {
                 NABTO_LOG_ERROR(LOG, "Connect failed %s", strerror(errno));
                 return NABTO_EC_UNKNOWN;
@@ -254,27 +275,21 @@ np_error_code async_connect_ec(struct np_tcp_socket* sock, struct np_ip_address*
 
 void async_connect(struct np_tcp_socket* sock, struct np_ip_address* address, uint16_t port, struct np_completion_event* completionEvent)
 {
+    nm_zephyr_net_lock(sock->selectCtx);
     if (sock->aborted) {
         np_completion_event_resolve(completionEvent, NABTO_EC_ABORTED);
-        return;
-    }
-    if (sock->connect.completionEvent) {
+    } else if (sock->connect.completionEvent) {
         np_completion_event_resolve(completionEvent, NABTO_EC_OPERATION_IN_PROGRESS);
-        return;
-    }
-
-
-    sock->connect.completionEvent = completionEvent;
-    np_error_code ec = async_connect_ec(sock, address, port);
-    if (ec == NABTO_EC_AGAIN) {
-        // a deferred operation has begun
-        return;
     } else {
-        // connected or error.
-        sock->connect.completionEvent = NULL;
-        np_completion_event_resolve(completionEvent, ec);
-        return;
+        sock->connect.completionEvent = completionEvent;
+        np_error_code ec = async_connect_ec(sock, address, port);
+        if (ec != NABTO_EC_AGAIN) {
+            // connected or error, otherwise a deferred operation has begun.
+            sock->connect.completionEvent = NULL;
+            np_completion_event_resolve(completionEvent, ec);
+        }
     }
+    nm_zephyr_net_unlock(sock->selectCtx);
 }
 
 np_error_code is_connected_ec(struct np_tcp_socket* sock)
@@ -291,6 +306,10 @@ np_error_code is_connected_ec(struct np_tcp_socket* sock)
         } else if ( err == EINPROGRESS) {
             // Wait for next event
             return NABTO_EC_AGAIN;
+        } else if (err == ECONNREFUSED) {
+            // As the SDK's own platforms, a refused connection is ABORTED.
+            NABTO_LOG_TRACE(LOG, "Cannot connect socket %s", strerror(err));
+            return NABTO_EC_ABORTED;
         } else {
             NABTO_LOG_ERROR(LOG, "Cannot connect socket %s", strerror(err));
             return NABTO_EC_UNKNOWN;
@@ -299,7 +318,7 @@ np_error_code is_connected_ec(struct np_tcp_socket* sock)
 }
 
 void is_connected(struct np_tcp_socket* sock) {
-    NABTO_LOG_INFO(LOG, "is_connected");
+    NABTO_LOG_TRACE(LOG, "is_connected");
     if (sock->connect.completionEvent == NULL) {
         return;
     }
@@ -314,7 +333,7 @@ void is_connected(struct np_tcp_socket* sock) {
 
 np_error_code tcp_do_write_ec(struct np_tcp_socket* sock)
 {
-    NABTO_LOG_INFO(LOG, "tcp_do_write_ec");
+    NABTO_LOG_TRACE(LOG, "tcp_do_write_ec");
     int sent = zsock_send(sock->fd, sock->write.data, sock->write.dataLength, MSG_NOSIGNAL);
     if (sent < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
@@ -353,7 +372,7 @@ void tcp_do_write(struct np_tcp_socket* sock)
 np_error_code async_write_ec(struct np_tcp_socket* sock, const void* data, size_t dataLength)
 
 {
-    NABTO_LOG_INFO(LOG, "async_write_ec");
+    NABTO_LOG_TRACE(LOG, "async_write_ec");
     sock->write.data = data;
     sock->write.dataLength = dataLength;
 
@@ -363,28 +382,26 @@ np_error_code async_write_ec(struct np_tcp_socket* sock, const void* data, size_
 
 void async_write(struct np_tcp_socket* sock, const void* data, size_t dataLength, struct np_completion_event* completionEvent)
 {
-    NABTO_LOG_INFO(LOG, "async_write");
+    NABTO_LOG_TRACE(LOG, "async_write");
+    nm_zephyr_net_lock(sock->selectCtx);
     if (sock->aborted) {
         np_completion_event_resolve(completionEvent, NABTO_EC_ABORTED);
-        return;
-    }
-    if (sock->write.completionEvent != NULL) {
+    } else if (sock->write.completionEvent != NULL) {
         np_completion_event_resolve(completionEvent, NABTO_EC_OPERATION_IN_PROGRESS);
-        return;
+    } else {
+        sock->write.completionEvent = completionEvent;
+        np_error_code ec = async_write_ec(sock, data, dataLength);
+        if (ec != NABTO_EC_AGAIN) {
+            sock->write.completionEvent = NULL;
+            np_completion_event_resolve(completionEvent, ec);
+        }
     }
-
-    sock->write.completionEvent = completionEvent;
-
-    np_error_code ec = async_write_ec(sock, data, dataLength);
-    if (ec != NABTO_EC_AGAIN) {
-        sock->write.completionEvent = NULL;
-        np_completion_event_resolve(completionEvent, ec);
-    }
+    nm_zephyr_net_unlock(sock->selectCtx);
 }
 
 np_error_code tcp_do_read_ec(struct np_tcp_socket* sock)
 {
-    NABTO_LOG_INFO(LOG, "tcp_do_read_ec");
+    NABTO_LOG_TRACE(LOG, "tcp_do_read_ec");
     int readen = zsock_recv(sock->fd, sock->read.buffer, sock->read.bufferSize, 0);
     if (readen == -1) {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
@@ -403,7 +420,7 @@ np_error_code tcp_do_read_ec(struct np_tcp_socket* sock)
 
 void tcp_do_read(struct np_tcp_socket* sock)
 {
-    NABTO_LOG_INFO(LOG, "tcp_do_read");
+    NABTO_LOG_TRACE(LOG, "tcp_do_read");
     if (sock->read.completionEvent == NULL) {
         return;
     }
@@ -420,31 +437,47 @@ void tcp_do_read(struct np_tcp_socket* sock)
 
 void async_read(struct np_tcp_socket* sock, void* buffer, size_t bufferSize, size_t* readLength, struct np_completion_event* completionEvent)
 {
-    NABTO_LOG_INFO(LOG, "async_read");
+    NABTO_LOG_TRACE(LOG, "async_read");
+    nm_zephyr_net_lock(sock->selectCtx);
     if (sock->aborted) {
         np_completion_event_resolve(completionEvent, NABTO_EC_ABORTED);
-        return;
-    }
-    if (sock->read.completionEvent != NULL) {
+    } else if (sock->read.completionEvent != NULL) {
         np_completion_event_resolve(completionEvent, NABTO_EC_OPERATION_IN_PROGRESS);
-        return;
+    } else {
+        sock->read.buffer = buffer;
+        sock->read.bufferSize = bufferSize;
+        sock->read.readLength = readLength;
+        sock->read.completionEvent = completionEvent;
     }
-    sock->read.buffer = buffer;
-    sock->read.bufferSize = bufferSize;
-    sock->read.readLength = readLength;
-    sock->read.completionEvent = completionEvent;
+    nm_zephyr_net_unlock(sock->selectCtx);
     nm_zephyr_net_notify(sock->selectCtx);
 }
 
 void tcp_shutdown(struct np_tcp_socket* sock)
 {
-    NABTO_LOG_INFO(LOG, "tcp_shutdown");
-    zsock_shutdown(sock->fd, ZSOCK_SHUT_WR);
+    NABTO_LOG_TRACE(LOG, "tcp_shutdown");
+    nm_zephyr_net_lock(sock->selectCtx);
+    if (sock->fd != -1) {
+        zsock_shutdown(sock->fd, ZSOCK_SHUT_WR);
+    }
+    nm_zephyr_net_unlock(sock->selectCtx);
 }
 
 void tcp_abort(struct np_tcp_socket* sock)
 {
-    NABTO_LOG_INFO(LOG, "tcp_abort");
+    nm_zephyr_net_lock(sock->selectCtx);
+    abort_locked(sock);
+    nm_zephyr_net_unlock(sock->selectCtx);
+}
+
+/**
+ * Resolve the pending operations with ABORTED. Called with the net mutex
+ * held, so the network thread is not in the middle of completing one of
+ * them, and does not touch their buffers afterwards.
+ */
+static void abort_locked(struct np_tcp_socket* sock)
+{
+    NABTO_LOG_TRACE(LOG, "tcp_abort");
     if (sock->aborted) {
         return;
     }

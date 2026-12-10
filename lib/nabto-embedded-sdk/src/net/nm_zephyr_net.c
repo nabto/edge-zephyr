@@ -8,6 +8,9 @@
 
 
 #include <zephyr/net/socket.h>
+// Zephyr sockets use these O_NONBLOCK/F_SETFL values, which differ from the
+// host libc values on native_sim (CONFIG_EXTERNAL_LIBC).
+#include <zephyr/posix/fcntl.h>
 #include <zephyr/net/socket_select.h>
 
 #define LOG NABTO_LOG_MODULE_UDP
@@ -25,7 +28,7 @@ static void nm_zephyr_net_read(struct nm_zephyr_net* ctx, int nfds);
 static void add_pipes(struct nm_zephyr_net* ctx);
 static void add_tcp_sockets(struct nm_zephyr_net* ctx);
 static void add_udp_sockets(struct nm_zephyr_net* ctx);
-static void nm_zephyr_net_remove_tcp_sockets(struct nm_zephyr_net* ctx);
+static void nm_zephyr_net_remove_closed_sockets(struct nm_zephyr_net* ctx);
 
 K_THREAD_STACK_ARRAY_DEFINE(nmZephyrNetStacks, CONFIG_NABTO_DEVICE_MAX_INSTANCES, CONFIG_NABTO_NETWORK_THREAD_STACK_SIZE);
 
@@ -55,6 +58,7 @@ np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx)
     nn_llist_init(&ctx->udpSockets);
     nn_llist_init(&ctx->tcpSockets);
     nn_llist_init(&ctx->tcpSocketsPendingClose);
+    nn_llist_init(&ctx->udpSocketsPendingClose);
     k_mutex_init(&ctx->mutex);
     ctx->stopped = false;
     ctx->running = false;
@@ -65,6 +69,15 @@ np_error_code nm_zephyr_net_init(struct nm_zephyr_net* ctx)
         ctx->pipefd[0] = -1;
         ctx->pipefd[1] = -1;
         return NABTO_EC_UNKNOWN;
+    }
+    // Both ends are non-blocking: a notification never blocks while the net
+    // mutex is held (if the pipe is full a wakeup is already pending), and
+    // the network thread can drain all pending notifications.
+    for (int i = 0; i < 2; i++) {
+        int flags = zsock_fcntl(ctx->pipefd[i], F_GETFL, 0);
+        if (flags < 0 || zsock_fcntl(ctx->pipefd[i], F_SETFL, flags | O_NONBLOCK) < 0) {
+            NABTO_LOG_ERROR(LOG, "Failed to make the notification pipe non-blocking");
+        }
     }
     ctx->initialized = true;
 
@@ -120,7 +133,7 @@ void nm_zephyr_net_stop_blocking(struct nm_zephyr_net* ctx)
         ctx->running = false;
     }
     // Sockets which were destroyed after the last iteration of the poll loop.
-    nm_zephyr_net_remove_tcp_sockets(ctx);
+    nm_zephyr_net_remove_closed_sockets(ctx);
 }
 
 int nm_zephyr_net_inf_wait(struct nm_zephyr_net* ctx)
@@ -149,24 +162,44 @@ int nm_zephyr_net_timed_wait(struct nm_zephyr_net* ctx, uint32_t ms)
     return nfds;
 }
 
+/**
+ * Dispatch the poll results with the net mutex held, the same mutex the
+ * core thread holds when it starts, aborts or destroys socket operations.
+ * So an operation is completed either here or by the core thread, never by
+ * both, and a buffer given to a read is not written after the read has been
+ * aborted.
+ *
+ * The sockets referenced by pollfdInfo are still allocated: destroyed
+ * sockets are moved to a pending close list and only freed by this thread
+ * in nm_zephyr_net_remove_closed_sockets.
+ */
 static void nm_zephyr_net_read(struct nm_zephyr_net* ctx, int nfds)
 {
+    ARG_UNUSED(nfds);
+    nm_zephyr_net_lock(ctx);
     for (size_t i = 0; i < ctx->usedPollfds; i++) {
         struct zsock_pollfd* pollfd = &ctx->pollfds[i];
         struct pollfd_info* info = &ctx->pollfdInfo[i];
         if ((pollfd->revents & (ZSOCK_POLLIN | ZSOCK_POLLOUT | ZSOCK_POLLERR | ZSOCK_POLLHUP | ZSOCK_POLLNVAL)) != 0) {
             if (info->type == NM_ZEPHYR_NET_TYPE_PIPE) {
-                char one;
-                (void)zsock_recv(pollfd->fd, &one, 1, 0);
+                char buffer[16];
+                while (zsock_recv(pollfd->fd, buffer, sizeof(buffer), 0) > 0) {
+                    // drain all pending notifications
+                }
             } else if (info->type == NM_ZEPHYR_NET_TYPE_UDP) {
                 struct np_udp_socket* s = info->ptr;
-                nm_zephyr_net_udp_handle_poll_events(s, pollfd);
+                // The socket can have been closed and recreated since the
+                // poll set was built.
+                if (s->sock == pollfd->fd) {
+                    nm_zephyr_net_udp_handle_poll_events(s, pollfd);
+                }
             } else if (info->type == NM_ZEPHYR_NET_TYPE_TCP) {
                 struct np_tcp_socket* s = info->ptr;
                 nm_zephyr_net_tcp_handle_poll_events(s, pollfd);
             }
         }
     }
+    nm_zephyr_net_unlock(ctx);
 }
 
 /**
@@ -187,13 +220,11 @@ void build_fd_sets(struct nm_zephyr_net* ctx)
 
 void add_pipes(struct nm_zephyr_net* ctx)
 {
+    // Only the read end is polled, notifications are written to pipefd[1].
     ctx->pollfds[0].fd = ctx->pipefd[0];
-    ctx->pollfds[1].fd = ctx->pipefd[1];
     ctx->pollfds[0].events = ZSOCK_POLLIN;
-    ctx->pollfds[1].events = ZSOCK_POLLIN;
     ctx->pollfdInfo[0].type = NM_ZEPHYR_NET_TYPE_PIPE;
-    ctx->pollfdInfo[1].type = NM_ZEPHYR_NET_TYPE_PIPE;
-    ctx->usedPollfds = 2;
+    ctx->usedPollfds = 1;
 }
 
 void add_udp_sockets(struct nm_zephyr_net* ctx)
@@ -236,9 +267,14 @@ static void add_tcp_sockets(struct nm_zephyr_net* ctx)
     }
 }
 
-static void nm_zephyr_net_remove_tcp_sockets(struct nm_zephyr_net* ctx)
+/**
+ * Free sockets which have been destroyed. Only the network thread frees
+ * sockets (and stop_blocking, after the thread has exited), so a socket is
+ * never freed while the poll loop references it.
+ */
+static void nm_zephyr_net_remove_closed_sockets(struct nm_zephyr_net* ctx)
 {
-    // The core thread appends to tcpSocketsPendingClose under the mutex.
+    // The core thread appends to the pending close lists under the mutex.
     nm_zephyr_net_lock(ctx);
     struct nn_llist_iterator it = nn_llist_begin(&ctx->tcpSocketsPendingClose);
     while ( !nn_llist_is_end(&it) ) {
@@ -247,6 +283,14 @@ static void nm_zephyr_net_remove_tcp_sockets(struct nm_zephyr_net* ctx)
         nn_llist_next(&it);
         nn_llist_erase(&current);
         nm_zephyr_net_tcp_socket_free_from_poll_loop(tcpSocket);
+    }
+    it = nn_llist_begin(&ctx->udpSocketsPendingClose);
+    while ( !nn_llist_is_end(&it) ) {
+        struct np_udp_socket* udpSocket = nn_llist_get_item(&it);
+        struct nn_llist_iterator current = it;
+        nn_llist_next(&it);
+        nn_llist_erase(&current);
+        nm_zephyr_net_udp_socket_free_from_poll_loop(udpSocket);
     }
     nm_zephyr_net_unlock(ctx);
 }
@@ -301,7 +345,7 @@ void network_thread(void* data, void* data2, void* data3)
         nm_zephyr_net_lock(ctx);
         bool stopped = ctx->stopped;
         nm_zephyr_net_unlock(ctx);
-        nm_zephyr_net_remove_tcp_sockets(ctx);
+        nm_zephyr_net_remove_closed_sockets(ctx);
         if (stopped) {
             return;
         } else {
