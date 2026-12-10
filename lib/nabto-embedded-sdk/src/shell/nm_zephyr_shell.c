@@ -7,25 +7,26 @@
 
 #include "nabto_device_zephyr_internal.h"
 
+#include <errno.h>
 #include <stdlib.h>
 
 LOG_MODULE_DECLARE(nabto);
 
-static int cmd_nabto_test_udp(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_tcp(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_logging(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_future_resolve(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_event_queue(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_timestamp(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_dns(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_local_ip(const struct shell *shell, size_t argc, char **argv, void *data);
-static int cmd_nabto_test_mdns_publish(const struct shell *shell, size_t argc, char **argv, void *data);
+static int cmd_nabto_test_udp(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_tcp(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_logging(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_future_resolve(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_event_queue(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_timestamp(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_dns(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_local_ip(const struct shell *shell, size_t argc, char **argv);
+static int cmd_nabto_test_mdns_publish(const struct shell *shell, size_t argc, char **argv);
 
-static int cmd_nabto_log_level_set(const struct shell *shell, size_t argc, char **argv, void *data);
+static int cmd_nabto_log_level_set(const struct shell *shell, size_t argc, char **argv);
 
-static int cmd_nabto_status(const struct shell *shell, size_t argc, char **argv, void *data);
+static int cmd_nabto_status(const struct shell *shell, size_t argc, char **argv);
 
-static int cmd_nabto_crypto_speedtest(const struct shell *shell, size_t argc, char **argv, void *data);
+static int cmd_nabto_crypto_speedtest(const struct shell *shell, size_t argc, char **argv);
 
 
 static NabtoDevice* get_default_test_device();
@@ -58,7 +59,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sub_nabto,
 
 SHELL_CMD_REGISTER(nabto, &sub_nabto, "Nabto commands", NULL);
 
-static int cmd_nabto_test_udp(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_udp(const struct shell *shell, size_t argc, char **argv)
 {
     shell_print(shell, "test udp %s", argv[1]);
     const char* host = argv[1];
@@ -69,6 +70,10 @@ static int cmd_nabto_test_udp(const struct shell *shell, size_t argc, char **arg
         shell_print(shell, "device instance == NULL");
     } else {
         NabtoDeviceFuture* future = nabto_device_future_new(instance);
+        if (future == NULL) {
+            shell_error(shell, "Could not allocate a future");
+            return -ENOMEM;
+        }
 
         nabto_device_test_udp(instance, host, port, future);
         NabtoDeviceError ec = nabto_device_future_wait(future);
@@ -83,7 +88,7 @@ static int cmd_nabto_test_udp(const struct shell *shell, size_t argc, char **arg
     return 0;
 }
 
-static int cmd_nabto_test_tcp(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_tcp(const struct shell *shell, size_t argc, char **argv)
 {
     const char* host = argv[1];
     int port = atoi(argv[2]);
@@ -93,6 +98,10 @@ static int cmd_nabto_test_tcp(const struct shell *shell, size_t argc, char **arg
         shell_print(shell, "device instance == NULL");
     } else {
         NabtoDeviceFuture* future = nabto_device_future_new(instance);
+        if (future == NULL) {
+            shell_error(shell, "Could not allocate a future");
+            return -ENOMEM;
+        }
 
         nabto_device_test_tcp(instance, host, port, future);
         NabtoDeviceError ec = nabto_device_future_wait(future);
@@ -107,7 +116,7 @@ static int cmd_nabto_test_tcp(const struct shell *shell, size_t argc, char **arg
     return 0;
 }
 
-static int cmd_nabto_test_logging(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_logging(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
@@ -119,13 +128,17 @@ static int cmd_nabto_test_logging(const struct shell *shell, size_t argc, char *
     return 0;
 }
 
-static int cmd_nabto_test_future_resolve(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_future_resolve(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
         shell_print(shell, "device instance == NULL");
     } else {
         NabtoDeviceFuture* future = nabto_device_future_new(instance);
+        if (future == NULL) {
+            shell_error(shell, "Could not allocate a future");
+            return -ENOMEM;
+        }
         nabto_device_test_future_resolve(instance, future);
         NabtoDeviceError ec = nabto_device_future_wait(future);
         nabto_device_future_free(future);
@@ -138,13 +151,17 @@ static int cmd_nabto_test_future_resolve(const struct shell *shell, size_t argc,
     return 0;
 }
 
-static int cmd_nabto_test_event_queue(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_event_queue(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
         shell_print(shell, "device instance == NULL");
     } else {
         NabtoDeviceFuture* future = nabto_device_future_new(instance);
+        if (future == NULL) {
+            shell_error(shell, "Could not allocate a future");
+            return -ENOMEM;
+        }
         nabto_device_test_event_queue(instance, future);
         NabtoDeviceError ec = nabto_device_future_wait(future);
         nabto_device_future_free(future);
@@ -157,7 +174,7 @@ static int cmd_nabto_test_event_queue(const struct shell *shell, size_t argc, ch
     return 0;
 }
 
-static int cmd_nabto_test_timestamp(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_timestamp(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
@@ -173,13 +190,17 @@ static int cmd_nabto_test_timestamp(const struct shell *shell, size_t argc, char
     return 0;
 }
 
-static int cmd_nabto_test_dns(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_dns(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
         shell_print(shell, "device instance == NULL");
     } else {
         NabtoDeviceFuture* future = nabto_device_future_new(instance);
+        if (future == NULL) {
+            shell_error(shell, "Could not allocate a future");
+            return -ENOMEM;
+        }
         nabto_device_test_dns(instance, future);
         NabtoDeviceError ec = nabto_device_future_wait(future);
         nabto_device_future_free(future);
@@ -192,7 +213,7 @@ static int cmd_nabto_test_dns(const struct shell *shell, size_t argc, char **arg
     return 0;
 }
 
-static int cmd_nabto_test_local_ip(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_local_ip(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
@@ -203,7 +224,7 @@ static int cmd_nabto_test_local_ip(const struct shell *shell, size_t argc, char 
     return 0;
 }
 
-static int cmd_nabto_test_mdns_publish(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_test_mdns_publish(const struct shell *shell, size_t argc, char **argv)
 {
     if (!IS_ENABLED(CONFIG_NABTO_MDNS)) {
         // The SDK test calls the mDNS module directly, which is not there.
@@ -219,7 +240,7 @@ static int cmd_nabto_test_mdns_publish(const struct shell *shell, size_t argc, c
     return 0;
 }
 
-static int cmd_nabto_log_level_set(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_log_level_set(const struct shell *shell, size_t argc, char **argv)
 {
     const char* logLevel = argv[1];
 
@@ -232,7 +253,7 @@ static int cmd_nabto_log_level_set(const struct shell *shell, size_t argc, char 
     return 0;
 }
 
-static int cmd_nabto_status(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_status(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* device = nabto_device_zephyr_get_default_instance();
     if (device == NULL) {
@@ -242,16 +263,18 @@ static int cmd_nabto_status(const struct shell *shell, size_t argc, char **argv,
         const char* deviceId = nabto_device_get_device_id(device);
         char* fp = NULL;
         nabto_device_get_device_fingerprint(device, &fp);
-        shell_print(shell, "Product id: %s", productId);
-        shell_print(shell, "Device id: %s", deviceId);
+        // The ids are NULL until the application sets them.
+        shell_print(shell, "Product id: %s", productId != NULL ? productId : "(not set)");
+        shell_print(shell, "Device id: %s", deviceId != NULL ? deviceId : "(not set)");
         if (fp != NULL) {
             shell_print(shell, "Device fingerprint: %s", fp);
+            nabto_device_string_free(fp);
         }
     }
     return 0;
 }
 
-static int cmd_nabto_crypto_speedtest(const struct shell *shell, size_t argc, char **argv, void *data)
+static int cmd_nabto_crypto_speedtest(const struct shell *shell, size_t argc, char **argv)
 {
     NabtoDevice* device = nabto_device_zephyr_get_default_instance();
     if (device == NULL) {
@@ -268,16 +291,18 @@ static int cmd_nabto_crypto_speedtest(const struct shell *shell, size_t argc, ch
 
 static NabtoDevice* testDevice = NULL;
 
+/**
+ * The shell runs commands one at a time, so no lock is needed. A failure is
+ * not remembered, so a later command tries again.
+ */
 NabtoDevice* get_default_test_device()
 {
-    static bool initialized = false;
-    if (!initialized) {
+    if (testDevice == NULL) {
         nabto_device_zephyr_internal_init_logging();
         testDevice = nabto_device_test_new();
         if (testDevice == NULL) {
             LOG_ERR("Could not create a test device instance");
         }
-        initialized = true;
     }
     return testDevice;
 }
