@@ -32,19 +32,19 @@ static int private_key_set(const char *name, size_t len_rd,
         len = read_cb(cb_arg, key, len_rd);
     }
 
+    bool read = key != NULL && len == (ssize_t)len_rd;
     k_mutex_lock(&privateKeyMutex, K_FOREVER);
-    if (key != NULL && len == (ssize_t)len_rd) {
+    if (read) {
         np_free(cachedPrivateKey);
         cachedPrivateKey = key;
         storedKeyUnreadable = false;
-        key = NULL;
     } else {
         LOG_ERR("Failed to read " PRIVATE_KEY_SETTING " (err %zd)", len);
         storedKeyUnreadable = true;
     }
     k_mutex_unlock(&privateKeyMutex);
 
-    if (key != NULL) {
+    if (!read) {
         np_free(key);
         return len < 0 ? len : -EIO;
     }
