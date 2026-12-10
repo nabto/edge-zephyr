@@ -48,8 +48,16 @@ IP_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage ;;
-        -i|--iface) IFACE="$2"; shift 2 ;;
-        -o|--out) OUT_INTERFACE="$2"; shift 2 ;;
+        -i|--iface|-o|--out)
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                echo "$1 needs an interface name, see --help" >&2
+                exit 1
+            fi
+            case "$1" in
+                -i|--iface) IFACE="$2" ;;
+                *) OUT_INTERFACE="$2" ;;
+            esac
+            shift 2 ;;
         start|up) ACTION=start; shift ;;
         stop|down) ACTION=stop; shift ;;
         *) IP_ARGS+=("$1"); shift ;;
