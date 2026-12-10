@@ -373,14 +373,27 @@ np_error_code udp_send_to(struct np_udp_socket* s, const struct np_udp_endpoint*
     ssize_t res;
     struct np_ip_address sendIp;
 
-    if (s->type == ep->ip.type) {
-        // No conversion needed.
+    // IPv4 destinations, also v4-mapped ones, as the socket's stack takes
+    // them: an IPv4 socket and Zephyr's own IPv6 sockets take a sockaddr_in,
+    // the host's IPv6 sockets (NSOS) a v4-mapped sockaddr_in6.
+    if (ep->ip.type == NABTO_IPV4 || np_ip_is_v4_mapped(&ep->ip)) {
+        if (s->type == NABTO_IPV6 && !NM_ZEPHYR_UDP_DUAL_STACK) {
+            NABTO_LOG_TRACE(LOG, "Cannot send ipv4 packets on an ipv6 only socket.");
+            return NABTO_EC_FAILED_TO_SEND_PACKET;
+        }
+        if (s->type == NABTO_IPV6 && IS_ENABLED(CONFIG_NET_NATIVE_OFFLOADED_SOCKETS)) {
+            if (ep->ip.type == NABTO_IPV4) {
+                np_ip_convert_v4_to_v4_mapped(&ep->ip, &sendIp);
+            } else {
+                sendIp = ep->ip;
+            }
+        } else if (ep->ip.type == NABTO_IPV4) {
+            sendIp = ep->ip;
+        } else {
+            np_ip_convert_v4_mapped_to_v4(&ep->ip, &sendIp);
+        }
+    } else if (s->type == NABTO_IPV6) {
         sendIp = ep->ip;
-    } else if (s->type == NABTO_IPV6 && ep->ip.type == NABTO_IPV4) {
-        // convert ipv4 to ipv6 mapped ipv4
-        np_ip_convert_v4_to_v4_mapped(&ep->ip, &sendIp);
-    } else if (s->type == NABTO_IPV4 && np_ip_is_v4_mapped(&ep->ip)) {
-        np_ip_convert_v4_mapped_to_v4(&ep->ip, &sendIp);
     } else {
         NABTO_LOG_TRACE(LOG, "Cannot send ipv6 packets on an ipv4 socket.");
         return NABTO_EC_FAILED_TO_SEND_PACKET;
@@ -395,9 +408,8 @@ np_error_code udp_send_to(struct np_udp_socket* s, const struct np_udp_endpoint*
         res = zsock_sendto (s->sock, buffer, bufferSize, 0, (struct sockaddr*)&srv_addr, sizeof(srv_addr));
     } else { // IPv6
         struct sockaddr_in6 srv_addr;
+        memset(&srv_addr, 0, sizeof(srv_addr));
         srv_addr.sin6_family = AF_INET6;
-        //srv_addr.sin6_flowinfo = 0;
-        srv_addr.sin6_scope_id = 0;
         srv_addr.sin6_port = htons (ep->port);
         memcpy((void*)&srv_addr.sin6_addr,sendIp.ip.v6, sizeof(srv_addr.sin6_addr));
         res = zsock_sendto (s->sock, buffer, bufferSize, 0, (struct sockaddr*)&srv_addr, sizeof(srv_addr));
@@ -429,20 +441,23 @@ np_error_code udp_send_to(struct np_udp_socket* s, const struct np_udp_endpoint*
 np_error_code udp_recv_from(struct np_udp_socket* sock, struct np_udp_endpoint* ep, uint8_t* buffer, size_t bufferSize, size_t* readLength)
 {
     ssize_t recvLength;
-    if (sock->type == NABTO_IPV6) {
-        struct sockaddr_in6 sa;
-        socklen_t addrlen = sizeof(sa);
-        recvLength = zsock_recvfrom(sock->sock, buffer, bufferSize, 0, (struct sockaddr*)&sa, &addrlen);
-        memcpy(&ep->ip.ip.v6, &sa.sin6_addr.s6_addr, sizeof(ep->ip.ip.v6));
-        ep->port = ntohs(sa.sin6_port);
-        ep->ip.type = NABTO_IPV6;
-    } else {
-        struct sockaddr_in sa;
-        socklen_t addrlen = sizeof(sa);
-        recvLength = zsock_recvfrom(sock->sock, buffer, bufferSize, 0, (struct sockaddr*)&sa, &addrlen);
-        memcpy(&ep->ip.ip.v4, &sa.sin_addr.s_addr, sizeof(ep->ip.ip.v4));
-        ep->port = ntohs(sa.sin_port);
-        ep->ip.type = NABTO_IPV4;
+    // Large enough for either family. An IPv6 socket reports an IPv4 sender
+    // as a sockaddr_in on Zephyr's own stack, and as a v4-mapped
+    // sockaddr_in6 on the host's (NSOS); the SDK treats both alike.
+    struct sockaddr_in6 sa;
+    socklen_t addrlen = sizeof(sa);
+    recvLength = zsock_recvfrom(sock->sock, buffer, bufferSize, 0, (struct sockaddr*)&sa, &addrlen);
+    if (recvLength >= 0) {
+        if (sa.sin6_family == AF_INET6) {
+            memcpy(&ep->ip.ip.v6, &sa.sin6_addr.s6_addr, sizeof(ep->ip.ip.v6));
+            ep->port = ntohs(sa.sin6_port);
+            ep->ip.type = NABTO_IPV6;
+        } else {
+            struct sockaddr_in* sa4 = (struct sockaddr_in*)&sa;
+            memcpy(&ep->ip.ip.v4, &sa4->sin_addr.s_addr, sizeof(ep->ip.ip.v4));
+            ep->port = ntohs(sa4->sin_port);
+            ep->ip.type = NABTO_IPV4;
+        }
     }
     if (recvLength < 0) {
         int status = errno;
@@ -507,16 +522,37 @@ uint16_t get_local_port(struct np_udp_socket* s)
     }
 }
 
+/**
+ * Create the socket for the families in NM_ZEPHYR_UDP_IPV6 and
+ * NM_ZEPHYR_UDP_DUAL_STACK, falling back to IPv4 if an IPv6 socket cannot be
+ * made.
+ */
 np_error_code create_socket_any(struct np_udp_socket* s)
 {
     int sock;
+    if (NM_ZEPHYR_UDP_IPV6) {
+        sock = nm_zephyr_net_udp_nonblocking_socket(AF_INET6, SOCK_DGRAM);
+        if (sock != -1 && NM_ZEPHYR_UDP_DUAL_STACK) {
+            int no = 0;
+            if (zsock_setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &no, sizeof(no)) != 0) {
+                NABTO_LOG_INFO(LOG, "Cannot make a dual stack socket (%d), using IPv4", errno);
+                zsock_close(sock);
+                sock = -1;
+            }
+        }
+        if (sock != -1) {
+            s->type = NABTO_IPV6;
+            s->sock = sock;
+            return NABTO_EC_OK;
+        }
+        if (!IS_ENABLED(CONFIG_NET_IPV4)) {
+            return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
+        }
+    }
     sock = nm_zephyr_net_udp_nonblocking_socket(AF_INET, SOCK_DGRAM);
     if (sock == -1) {
         return NABTO_EC_UDP_SOCKET_CREATION_ERROR;
     }
-
-    // TODO when sending v6 mapped v4 addresses using send_to then the packet
-    // is not being sent, so only ipv4 sockets are created for now.
     s->type = NABTO_IPV4;
     s->sock = sock;
     return NABTO_EC_OK;

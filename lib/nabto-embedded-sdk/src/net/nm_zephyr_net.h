@@ -15,6 +15,23 @@
 extern "C" {
 #endif
 
+/*
+ * The address families the UDP sockets use.
+ *
+ * With IPv4 and IPv6 both enabled, one IPv6 socket reaches both families if
+ * the stack maps IPv4 onto IPv6 sockets: the host's stack under NSOS, or
+ * Zephyr's own with CONFIG_NET_IPV4_MAPPING_TO_IPV6. Otherwise the sockets
+ * are IPv4 if IPv4 is enabled, else IPv6. If an IPv6 socket cannot be
+ * created at run time, e.g. on a host without IPv6, an IPv4 socket is used.
+ */
+#define NM_ZEPHYR_UDP_DUAL_STACK                                     \
+    (IS_ENABLED(CONFIG_NET_IPV4) && IS_ENABLED(CONFIG_NET_IPV6) &&   \
+     (IS_ENABLED(CONFIG_NET_NATIVE_OFFLOADED_SOCKETS) ||             \
+      IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6)))
+#define NM_ZEPHYR_UDP_IPV6                                           \
+    (IS_ENABLED(CONFIG_NET_IPV6) &&                                  \
+     (NM_ZEPHYR_UDP_DUAL_STACK || !IS_ENABLED(CONFIG_NET_IPV4)))
+
 
 struct nm_zephyr_net_udp_recv_wait_context {
     struct np_completion_event* completionEvent;
