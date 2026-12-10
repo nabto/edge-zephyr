@@ -25,6 +25,46 @@ west flash
 Open a terminal and use the zephyr shell.
 
 
+# Device identity
+
+The samples need a product ID and a device ID from the Nabto Cloud Console.
+Put them in a conf file of your own in the sample's directory, e.g.
+`samples/simple_coap/my-device.conf`:
+
+```
+CONFIG_SIMPLE_COAP_PRODUCT_ID="pr-..."
+CONFIG_SIMPLE_COAP_DEVICE_ID="de-..."
+```
+
+(`CONFIG_THERMOSTAT_PRODUCT_ID` and `CONFIG_THERMOSTAT_DEVICE_ID` for the
+thermostat) and add it to the build with `-- -DEXTRA_CONF_FILE=my-device.conf`.
+Separate several files with `;`, e.g.
+`-- -DEXTRA_CONF_FILE="overlay-nsos.conf;my-device.conf"`.
+
+On the first boot each device creates its own private key and keeps it in
+settings. It logs the fingerprint at startup ("Device fingerprint: ..."),
+also when the IDs are missing; register that fingerprint for the device in the
+Console. To use a key of your own instead, set
+`CONFIG_SIMPLE_COAP_PRIVATE_KEY` (or `CONFIG_THERMOSTAT_PRIVATE_KEY`) to 64
+hex characters.
+
+# Thermostat pairing (demo only)
+
+On the first boot the thermostat writes the default IAM state of the SDK's
+thermostat example to `/ff/nabto/state/thermostat_iam_state.json`:
+
+- Local open pairing is on: anyone on the local network can pair.
+- Password open pairing is on, with a random password and server connect
+  token kept in the same file.
+- Every user who pairs becomes Administrator, the only role besides Unpaired.
+
+This makes the demo easy to try, but it is not a safe default for a product:
+use local initial pairing or invitations, and roles with fewer rights for
+users who are not owners. See
+https://www.nabto.com/docs/developer/guides/iam/intro.html and
+https://www.nabto.com/docs/developer/guides/iam/pairing.html. Delete the
+state file to return to the defaults.
+
 # Running on native_sim
 
 native_sim runs Zephyr as a normal Linux program, which is the easiest way to
