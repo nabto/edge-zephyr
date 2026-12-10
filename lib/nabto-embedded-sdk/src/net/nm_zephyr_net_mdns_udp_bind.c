@@ -23,6 +23,8 @@
 
 #define LOG NABTO_LOG_MODULE_UDP
 
+#define NM_ZEPHYR_MDNS_PORT 5353
+
 static void nm_zephyr_net_async_bind_mdns_ipv4(struct np_udp_socket* sock, struct np_completion_event* completionEvent);
 static void nm_zephyr_net_async_bind_mdns_ipv6(struct np_udp_socket* sock, struct np_completion_event* completionEvent);
 static np_error_code create_socket_ipv6(struct np_udp_socket* s);
@@ -69,6 +71,8 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv4_ec(struct np_udp_socket* sock)
     }
 
     mdns_update_ipv4_socket_registration(sock->sock);
+    // get_local_port returns the cached port.
+    sock->port = NM_ZEPHYR_MDNS_PORT;
 
     return NABTO_EC_OK;
 }
@@ -108,6 +112,8 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
     }
 
     mdns_update_ipv6_socket_registration(sock->sock);
+    // get_local_port returns the cached port.
+    sock->port = NM_ZEPHYR_MDNS_PORT;
 
     return NABTO_EC_OK;
 }
@@ -162,7 +168,7 @@ bool init_mdns_ipv6_socket(int sock)
     struct sockaddr_in6 si_me;
     memset(&si_me, 0, sizeof(si_me));
     si_me.sin6_family = AF_INET6;
-    si_me.sin6_port = htons(5353);
+    si_me.sin6_port = htons(NM_ZEPHYR_MDNS_PORT);
     si_me.sin6_addr = in6addr_any;
     if (zsock_bind(sock, (struct sockaddr*)&si_me, sizeof(si_me)) < 0) {
         NABTO_LOG_INFO(LOG, "bind mdns ipv6 failed (%d) %s", errno, strerror(errno));
@@ -184,7 +190,7 @@ bool init_mdns_ipv4_socket(int sock)
     struct sockaddr_in si_me;
     memset(&si_me, 0, sizeof(si_me));
     si_me.sin_family = AF_INET;
-    si_me.sin_port = htons(5353);
+    si_me.sin_port = htons(NM_ZEPHYR_MDNS_PORT);
     si_me.sin_addr.s_addr = INADDR_ANY;
     if (zsock_bind(sock, (struct sockaddr*)&si_me, sizeof(si_me)) < 0) {
         NABTO_LOG_ERROR(LOG, "bind failed");
