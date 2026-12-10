@@ -12,7 +12,9 @@
 // #include <errno.h>
 // #include <string.h>
 // #include <unistd.h>
-#include <fcntl.h>
+// Zephyr sockets use these O_NONBLOCK/F_SETFL values, which differ from the
+// host libc values on native_sim (CONFIG_EXTERNAL_LIBC).
+#include <zephyr/posix/fcntl.h>
 // #include <arpa/inet.h>
 // #include <net/if.h>
 // #include <ifaddrs.h>
@@ -23,7 +25,7 @@
  * Helper function declarations
  */
 static void nm_zephyr_net_udp_handle_event(struct np_udp_socket* sock, np_error_code ec);
-static void nm_zephyr_net_udp_free_socket(struct np_udp_socket* sock);
+static void abort_locked(struct np_udp_socket* sock);
 
 /**
  * Api function declarations
@@ -44,7 +46,7 @@ static np_error_code udp_recv_from(struct np_udp_socket* sock, struct np_udp_end
 static np_error_code bind_port(struct np_udp_socket* s, uint16_t port);
 static uint16_t get_local_port(struct np_udp_socket* s);
 static np_error_code create_socket_any(struct np_udp_socket *s);
-np_error_code nm_zephyr_net_udp_async_bind_port_ec(struct np_udp_socket *sock, uint16_t port);
+static np_error_code bind_port_ec(struct np_udp_socket *sock, uint16_t port);
 
 static struct np_udp_functions module = {
     .create           = &nm_zephyr_net_udp_create,
@@ -79,12 +81,13 @@ np_error_code nm_zephyr_net_udp_up(struct nm_zephyr_net* netCtx, struct np_udp_s
     np_error_code ec = NABTO_EC_OK;
     if (udpSocket->state == NM_ZEPHYR_UDP_SOCKET_STATE_DOWN)
     {
-        ec = nm_zephyr_net_udp_async_bind_port_ec(udpSocket, udpSocket->port);
+        // Bind to the same port as before, so peers can keep sending to it.
+        ec = bind_port_ec(udpSocket, udpSocket->port);
         if (ec == NABTO_EC_OK) {
             nm_zephyr_net_notify(netCtx);
         }
     }
-    return NABTO_EC_OK;
+    return ec;
 }
 
 
@@ -112,7 +115,7 @@ np_error_code nm_zephyr_net_udp_create(struct np_udp* obj, struct np_udp_socket*
     return NABTO_EC_OK;
 }
 
-np_error_code nm_zephyr_net_udp_async_bind_port_ec(struct np_udp_socket* sock, uint16_t port)
+static np_error_code bind_port_ec(struct np_udp_socket* sock, uint16_t port)
 {
     if (sock->state == NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED) {
         NABTO_LOG_ERROR(LOG, "bind called on aborted socket");
@@ -130,15 +133,23 @@ np_error_code nm_zephyr_net_udp_async_bind_port_ec(struct np_udp_socket* sock, u
     if (ec != NABTO_EC_OK) {
         zsock_close(sock->sock);
         sock->sock = -1;
+        return ec;
     }
-
+    // Remember the port, also when an ephemeral port was requested, so the
+    // socket is bound to the same port if it has to be recreated.
+    sock->port = get_local_port(sock);
     return ec;
 }
 
 void nm_zephyr_net_udp_async_bind_port(struct np_udp_socket* sock, uint16_t port, struct np_completion_event* completionEvent)
 {
-    np_error_code ec = nm_zephyr_net_udp_async_bind_port_ec(sock, port);
+    nm_zephyr_net_lock(sock->selectCtx);
+    np_error_code ec = bind_port_ec(sock, port);
     np_completion_event_resolve(completionEvent, ec);
+    nm_zephyr_net_unlock(sock->selectCtx);
+    if (ec == NABTO_EC_OK) {
+        nm_zephyr_net_notify(sock->selectCtx);
+    }
 }
 
 
@@ -168,53 +179,60 @@ void nm_zephyr_net_udp_async_send_to(struct np_udp_socket* sock, struct np_udp_e
                                       uint8_t* buffer, uint16_t bufferSize,
                                       struct np_completion_event* completionEvent)
 {
+    nm_zephyr_net_lock(sock->selectCtx);
     np_error_code ec = nm_zephyr_net_udp_async_send_to_ec(sock, ep, buffer, bufferSize);
     np_completion_event_resolve(completionEvent, ec);
+    nm_zephyr_net_unlock(sock->selectCtx);
 }
 
 
 void nm_zephyr_net_udp_async_recv_wait(struct np_udp_socket* sock,
                                         struct np_completion_event* completionEvent)
 {
+    struct nm_zephyr_net* ctx = sock->selectCtx;
+    nm_zephyr_net_lock(ctx);
     if (sock->state == NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED) {
         NABTO_LOG_ERROR(LOG, "recv from called on aborted socket");
         np_completion_event_resolve(completionEvent, NABTO_EC_ABORTED);
-        return;
-    }
-
-    if (sock->recv.completionEvent != NULL) {
+    } else if (sock->recv.completionEvent != NULL) {
         NABTO_LOG_ERROR(LOG, "operation already in progress");
         np_completion_event_resolve(completionEvent, NABTO_EC_OPERATION_IN_PROGRESS);
-        return;
+    } else {
+        sock->recv.completionEvent = completionEvent;
     }
-
-    sock->recv.completionEvent = completionEvent;
-    nm_zephyr_net_notify(sock->selectCtx);
-    return;
+    nm_zephyr_net_unlock(ctx);
+    nm_zephyr_net_notify(ctx);
 }
 
 np_error_code nm_zephyr_net_udp_recv_from(struct np_udp_socket* sock, struct np_udp_endpoint* ep, uint8_t* buffer, size_t bufferSize, size_t* readLength)
 {
-    if (sock->state == NM_ZEPHYR_UDP_SOCKET_STATE_DOWN) {
-        return NABTO_EC_AGAIN;
+    np_error_code ec;
+    nm_zephyr_net_lock(sock->selectCtx);
+    if (sock->state != NM_ZEPHYR_UDP_SOCKET_STATE_BOUND) {
+        ec = NABTO_EC_AGAIN;
+    } else {
+        ec = udp_recv_from(sock, ep, buffer, bufferSize, readLength);
     }
-    return udp_recv_from(sock, ep, buffer, bufferSize, readLength);
+    nm_zephyr_net_unlock(sock->selectCtx);
+    return ec;
 }
 
 uint16_t nm_zephyr_net_udp_get_local_port(struct np_udp_socket* sock)
 {
+    uint16_t port = 0;
+    nm_zephyr_net_lock(sock->selectCtx);
     if (sock->state == NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED) {
         NABTO_LOG_ERROR(LOG, "get local port called on aborted socket");
-        return 0;
+    } else {
+        port = sock->port;
     }
-    return get_local_port(sock);
+    nm_zephyr_net_unlock(sock->selectCtx);
+    return port;
 }
 
-void nm_zephyr_net_udp_abort(struct np_udp_socket* sock)
+static void abort_locked(struct np_udp_socket* sock)
 {
-    if (sock->state != NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED) {
-        sock->state = NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED;
-    }
+    sock->state = NM_ZEPHYR_UDP_SOCKET_STATE_ABORTED;
 
     if (sock->recv.completionEvent != NULL) {
         struct np_completion_event* ev = sock->recv.completionEvent;
@@ -223,13 +241,37 @@ void nm_zephyr_net_udp_abort(struct np_udp_socket* sock)
     }
 }
 
+void nm_zephyr_net_udp_abort(struct np_udp_socket* sock)
+{
+    nm_zephyr_net_lock(sock->selectCtx);
+    abort_locked(sock);
+    nm_zephyr_net_unlock(sock->selectCtx);
+}
+
+/**
+ * The socket is aborted and handed to the network thread, which closes and
+ * frees it, see nm_zephyr_net_remove_closed_sockets.
+ */
 void nm_zephyr_net_udp_destroy(struct np_udp_socket* sock)
 {
     if (sock == NULL) {
         return;
     }
-    nm_zephyr_net_udp_free_socket(sock);
-    return;
+    struct nm_zephyr_net* ctx = sock->selectCtx;
+    nm_zephyr_net_lock(ctx);
+    nn_llist_erase_node(&sock->udpSocketsNode);
+    abort_locked(sock);
+    nn_llist_append(&ctx->udpSocketsPendingClose, &sock->udpSocketsNode, sock);
+    nm_zephyr_net_unlock(ctx);
+    nm_zephyr_net_notify(ctx);
+}
+
+void nm_zephyr_net_udp_socket_free_from_poll_loop(struct np_udp_socket* sock)
+{
+    if (sock->sock != -1) {
+        zsock_close(sock->sock);
+    }
+    np_free(sock);
 }
 
 void nm_zephyr_net_udp_handle_event(struct np_udp_socket* sock, np_error_code ec)
@@ -241,21 +283,10 @@ void nm_zephyr_net_udp_handle_event(struct np_udp_socket* sock, np_error_code ec
     }
 }
 
-void nm_zephyr_net_udp_free_socket(struct np_udp_socket* sock)
-{
-    nm_zephyr_net_lock(sock->selectCtx);
-    nn_llist_erase_node(&sock->udpSocketsNode);
-    nm_zephyr_net_unlock(sock->selectCtx);
 
-    nm_zephyr_net_udp_abort(sock);
-    if (sock->sock != -1) {
-        zsock_shutdown(sock->sock, ZSOCK_SHUT_RDWR);
-        zsock_close(sock->sock);
-    }
-    np_free(sock);
-}
-
-
+/**
+ * Called by the network thread with the net mutex held.
+ */
 bool nm_zephyr_net_udp_add_to_poll(struct np_udp_socket* s, struct zsock_pollfd* pollfd)
 {
     if (s->recv.completionEvent && s->sock != -1) {
@@ -284,6 +315,9 @@ static bool is_netdown(int sock) {
     return false;
 }
 
+/**
+ * Called by the network thread with the net mutex held.
+ */
 void nm_zephyr_net_udp_handle_poll_events(struct np_udp_socket* s, struct zsock_pollfd* pollfd)
 {
     if ((pollfd->revents & ZSOCK_POLLNVAL) != 0) {
@@ -458,13 +492,13 @@ uint16_t get_local_port(struct np_udp_socket* s)
         addr.sin6_port = 0;
         socklen_t length = sizeof(struct sockaddr_in6);
         zsock_getsockname(s->sock, (struct sockaddr*)(&addr), &length);
-        return htons(addr.sin6_port);
+        return ntohs(addr.sin6_port);
     } else {
         struct sockaddr_in addr;
         addr.sin_port = 0;
         socklen_t length = sizeof(struct sockaddr_in);
         zsock_getsockname(s->sock, (struct sockaddr*)(&addr), &length);
-        return htons(addr.sin_port);
+        return ntohs(addr.sin_port);
     }
 }
 

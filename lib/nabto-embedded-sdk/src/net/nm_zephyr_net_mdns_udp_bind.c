@@ -75,8 +75,11 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv4_ec(struct np_udp_socket* sock)
 
 void nm_zephyr_net_async_bind_mdns_ipv4(struct np_udp_socket* sock, struct np_completion_event* completionEvent)
 {
+    nm_zephyr_net_lock(sock->selectCtx);
     np_error_code ec = nm_zephyr_net_async_bind_mdns_ipv4_ec(sock);
     np_completion_event_resolve(completionEvent, ec);
+    nm_zephyr_net_unlock(sock->selectCtx);
+    nm_zephyr_net_notify(sock->selectCtx);
 }
 
 np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
@@ -111,8 +114,11 @@ np_error_code nm_zephyr_net_async_bind_mdns_ipv6_ec(struct np_udp_socket* sock)
 
 void nm_zephyr_net_async_bind_mdns_ipv6(struct np_udp_socket* sock, struct np_completion_event* completionEvent)
 {
+    nm_zephyr_net_lock(sock->selectCtx);
     np_error_code ec = nm_zephyr_net_async_bind_mdns_ipv6_ec(sock);
     np_completion_event_resolve(completionEvent, ec);
+    nm_zephyr_net_unlock(sock->selectCtx);
+    nm_zephyr_net_notify(sock->selectCtx);
 }
 
 

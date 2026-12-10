@@ -39,7 +39,9 @@ enum nm_zephyr_udp_socket_state
 struct np_udp_socket {
     struct nm_zephyr_net* selectCtx;
     int sock;
-    int port;
+    // The port the socket is bound to, used to bind it again when the
+    // network comes back up.
+    uint16_t port;
     enum np_ip_address_type type;
 
     struct nn_llist_node udpSocketsNode;
@@ -99,11 +101,18 @@ struct nm_zephyr_net {
     int pipefd[2];
     struct nn_llist udpSockets;
     struct nn_llist tcpSockets;
-    // we cannot close a socket which is in use by poll so defer the operation to the poll operation.
+    // We cannot close or free a socket which is in use by poll, so destroyed
+    // sockets are moved to these lists and freed by the network thread.
     struct nn_llist tcpSocketsPendingClose;
+    struct nn_llist udpSocketsPendingClose;
 
     struct k_thread thread;
-    // synchronize core thread and select thread access to the list of sockets.
+    // Protects the socket lists and all state of the sockets, including
+    // their pending completion events. Held by the core thread in every
+    // np_udp and np_tcp function and by the network thread while it
+    // dispatches poll results. Completion events are resolved with it held,
+    // which only posts an event. Lock order: core mutex, net mutex, event
+    // queue mutex.
     struct k_mutex mutex;
     bool initialized;
     bool stopped;
