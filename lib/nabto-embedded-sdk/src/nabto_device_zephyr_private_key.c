@@ -53,7 +53,7 @@ static int private_key_set(const char *name, size_t len_rd,
 
 SETTINGS_STATIC_HANDLER_DEFINE(nabto_private_key, PRIVATE_KEY_SETTING, NULL, private_key_set, NULL, NULL);
 
-NabtoDeviceError nabto_device_zephyr_reset_private_key()
+NabtoDeviceError nabto_device_zephyr_reset_private_key(void)
 {
     NabtoDevice* device = nabto_device_zephyr_get_default_instance();
     if (device == NULL) {
