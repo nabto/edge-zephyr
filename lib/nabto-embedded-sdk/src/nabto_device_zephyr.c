@@ -27,13 +27,31 @@ void nabto_log_output(NabtoDeviceLogMessage* msg, void* data)
     }
 }
 
+/**
+ * The SDK log level matching CONFIG_NABTO_LOG_LEVEL. Zephyr drops messages
+ * below that level anyway, so the SDK need not format them.
+ */
+static const char* sdk_log_level(void)
+{
+    switch (CONFIG_NABTO_LOG_LEVEL) {
+    case LOG_LEVEL_DBG:
+        return "trace";
+    case LOG_LEVEL_INF:
+        return "info";
+    case LOG_LEVEL_WRN:
+        return "warn";
+    default:
+        return "error";
+    }
+}
+
 void nabto_device_zephyr_internal_init_logging()
 {
     static bool loggingInitialized = false;
     k_mutex_lock(&loggingMutex, K_FOREVER);
     if (!loggingInitialized) {
         nabto_device_set_log_callback(NULL, nabto_log_output, NULL);
-        nabto_device_set_log_level(NULL, "trace");
+        nabto_device_set_log_level(NULL, sdk_log_level());
         loggingInitialized = true;
     }
     k_mutex_unlock(&loggingMutex);
