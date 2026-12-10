@@ -45,7 +45,7 @@ static const char* sdk_log_level(void)
     }
 }
 
-void nabto_device_zephyr_internal_init_logging()
+void nabto_device_zephyr_internal_init_logging(void)
 {
     static bool loggingInitialized = false;
     k_mutex_lock(&loggingMutex, K_FOREVER);
@@ -57,7 +57,7 @@ void nabto_device_zephyr_internal_init_logging()
     k_mutex_unlock(&loggingMutex);
 }
 
-NabtoDevice* nabto_device_zephyr_get_default_instance()
+NabtoDevice* nabto_device_zephyr_get_default_instance(void)
 {
     static NabtoDevice* device = NULL;
     k_mutex_lock(&defaultInstanceMutex, K_FOREVER);

@@ -29,7 +29,7 @@ static int cmd_nabto_status(const struct shell *shell, size_t argc, char **argv)
 static int cmd_nabto_crypto_speedtest(const struct shell *shell, size_t argc, char **argv);
 
 
-static NabtoDevice* get_default_test_device();
+static NabtoDevice* get_default_test_device(void);
 
 SHELL_STATIC_SUBCMD_SET_CREATE(test_nabto,
         SHELL_CMD_ARG(udp, NULL, "Test platform UDP integration. Args ip, port.", cmd_nabto_test_udp, 3, 0),
@@ -295,7 +295,7 @@ static NabtoDevice* testDevice = NULL;
  * The shell runs commands one at a time, so no lock is needed. A failure is
  * not remembered, so a later command tries again.
  */
-NabtoDevice* get_default_test_device()
+NabtoDevice* get_default_test_device(void)
 {
     if (testDevice == NULL) {
         nabto_device_zephyr_internal_init_logging();
