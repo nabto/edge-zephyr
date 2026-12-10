@@ -91,9 +91,11 @@ used on real hardware.
 
 Without `overlay-nsos.conf` the samples use a TAP interface, `zeth`, with the
 device at 192.0.2.1 and the host at 192.0.2.2. `./setup-net.sh` creates the
-interface and sets up NAT; set `OUT_INTERFACE` in the script to the host's
-outgoing interface first. Pass `user $USER` to allow running the sample
-without root.
+interface and NATs the device's traffic out through the interface of the
+host's default route (use `--out <interface>` for another one). Pass
+`user $USER` to allow running the sample without root. CTRL-c removes the
+interface and the firewall rules and restores the IPv4 forwarding setting;
+`start` and `stop` do the same in two steps.
 
 ```
 sudo ./setup-net.sh user $USER
