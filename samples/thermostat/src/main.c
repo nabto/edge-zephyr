@@ -45,16 +45,7 @@ static void init_fs()
     }
     else
     {
-
-        rc = fs_unlink(CONFIG_SETTINGS_FILE_PATH);
-        if ((rc != 0) && (rc != -ENOENT))
-        {
-            printk("can't delete config file%d\n", rc);
-        }
-        else
-        {
-            printk("FS initialized: OK\n");
-        }
+        printk("FS initialized: OK\n");
     }
 #endif
 }
@@ -66,6 +57,17 @@ void create_directories()
     __ASSERT(ec == 0 || ec == -EEXIST, "%s", strerror(-ec));
     ec = fs_mkdir("/ff/nabto/state");
     __ASSERT(ec == 0 || ec == -EEXIST, "%s", strerror(-ec));
+#if IS_ENABLED(CONFIG_SETTINGS_FILE)
+    // The settings file backend does not create the file's directory, and
+    // without it every settings save fails.
+    char settingsDir[] = CONFIG_SETTINGS_FILE_PATH;
+    char* slash = strrchr(settingsDir, '/');
+    if (slash != NULL && slash != settingsDir) {
+        *slash = '\0';
+        ec = fs_mkdir(settingsDir);
+        __ASSERT(ec == 0 || ec == -EEXIST, "%s", strerror(-ec));
+    }
+#endif
 }
 
 static const char* iamStateFile = "/ff/nabto/state/thermostat_iam_state.json";
@@ -76,6 +78,14 @@ void main(void)
     init_fs();
 
     create_directories();
+
+    // Registers the settings file backend, used by the Nabto private key
+    // functions and the settings shell. It needs the mounted file system.
+    int status = settings_subsys_init();
+    if (status != 0) {
+        LOG_ERR("Cannot init settings: %s", strerror(-status));
+        return;
+    }
 
     struct net_if *iface;
     iface = net_if_get_default();
@@ -130,8 +140,15 @@ void main(void)
 
     struct thermostat_iam thermostatIam;
     thermostat_iam_init(&thermostatIam, device, &fileImpl, iamStateFile, NULL);
-    bool s = thermostat_iam_load_state(&thermostatIam);
-    //__ASSERT(s, "Could not load iam state");
+    if (!thermostat_iam_load_state(&thermostatIam)) {
+        LOG_ERR("Could not load the IAM state from %s", iamStateFile);
+#if !defined(CONFIG_NABTO_MDNS)
+        // nm_iam_load_state publishes the friendly name as an mDNS TXT
+        // record, and fails when the device has no mDNS.
+        LOG_ERR("The IAM module needs mDNS, see CONFIG_NABTO_MDNS");
+#endif
+        return;
+    }
 
     struct thermostat_state state;
     struct thermostat_state_file_backend thermostatStateFileBackend;
@@ -139,7 +156,12 @@ void main(void)
 
     struct thermostat t;
     thermostat_init(&t, device, &thermostatIam.iam, &state, NULL);
-    //thermostate_state_file_backend_load_data(&thermostatStateFileBackend, NULL);
+    // Restore power, mode and target from the last run; creates the file
+    // with defaults on the first boot.
+    if (!thermostate_state_file_backend_load_data(&thermostatStateFileBackend, NULL)) {
+        LOG_ERR("Could not load the thermostat state from %s", thermostatStateFile);
+        return;
+    }
 
     while (true) {
         k_sleep(K_SECONDS(1));
