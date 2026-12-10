@@ -205,6 +205,11 @@ static int cmd_nabto_test_local_ip(const struct shell *shell, size_t argc, char 
 
 static int cmd_nabto_test_mdns_publish(const struct shell *shell, size_t argc, char **argv, void *data)
 {
+    if (!IS_ENABLED(CONFIG_NABTO_MDNS)) {
+        // The SDK test calls the mDNS module directly, which is not there.
+        shell_error(shell, "mDNS is disabled, see CONFIG_NABTO_MDNS");
+        return -ENOTSUP;
+    }
     NabtoDevice* instance = get_default_test_device();
     if (instance == NULL) {
         shell_print(shell, "device instance == NULL");

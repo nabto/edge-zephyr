@@ -21,14 +21,19 @@
 static void build_fd_sets(struct nm_zephyr_net* ctx);
 static void network_thread(void* data, void* data2, void* data3);
 
-static int nm_zephyr_net_inf_wait(struct nm_zephyr_net* ctx);
+static int nm_zephyr_net_wait(struct nm_zephyr_net* ctx);
 
 static void nm_zephyr_net_read(struct nm_zephyr_net* ctx, int nfds);
 
 static void add_pipes(struct nm_zephyr_net* ctx);
-static void add_tcp_sockets(struct nm_zephyr_net* ctx);
-static void add_udp_sockets(struct nm_zephyr_net* ctx);
+static void add_sockets(struct nm_zephyr_net* ctx);
 static void nm_zephyr_net_remove_closed_sockets(struct nm_zephyr_net* ctx);
+
+// The wakeup pipe and a TCP socket waiting to read and to write.
+BUILD_ASSERT(CONFIG_NET_SOCKETS_POLL_MAX >= 3, "Nabto needs CONFIG_NET_SOCKETS_POLL_MAX >= 3");
+
+// How long sockets which did not fit in the poll set wait for their turn.
+#define NM_ZEPHYR_NET_POLL_TURN_MS 50
 
 K_THREAD_STACK_ARRAY_DEFINE(nmZephyrNetStacks, CONFIG_NABTO_DEVICE_MAX_INSTANCES, CONFIG_NABTO_NETWORK_THREAD_STACK_SIZE);
 
@@ -136,12 +141,14 @@ void nm_zephyr_net_stop_blocking(struct nm_zephyr_net* ctx)
     nm_zephyr_net_remove_closed_sockets(ctx);
 }
 
-int nm_zephyr_net_inf_wait(struct nm_zephyr_net* ctx)
+int nm_zephyr_net_wait(struct nm_zephyr_net* ctx)
 {
     int nfds;
     build_fd_sets(ctx);
 
-    nfds = zsock_poll(ctx->pollfds, ctx->usedPollfds, INT_MAX);
+    // Sockets left out of the poll set are polled in the next round.
+    int timeout = ctx->pollSetFull ? NM_ZEPHYR_NET_POLL_TURN_MS : INT_MAX;
+    nfds = zsock_poll(ctx->pollfds, ctx->usedPollfds, timeout);
     if (nfds < 0) {
         NABTO_LOG_ERROR(LOG, "Error in zsock_poll: (%i), errno (%s)", nfds, strerror(errno));
     } else {
@@ -213,8 +220,7 @@ void build_fd_sets(struct nm_zephyr_net* ctx)
 
     nm_zephyr_net_lock(ctx);
     add_pipes(ctx);
-    add_udp_sockets(ctx);
-    add_tcp_sockets(ctx);
+    add_sockets(ctx);
     nm_zephyr_net_unlock(ctx);
 }
 
@@ -225,45 +231,110 @@ void add_pipes(struct nm_zephyr_net* ctx)
     ctx->pollfds[0].events = ZSOCK_POLLIN;
     ctx->pollfdInfo[0].type = NM_ZEPHYR_NET_TYPE_PIPE;
     ctx->usedPollfds = 1;
+    ctx->usedPollEvents = 1;
 }
 
-void add_udp_sockets(struct nm_zephyr_net* ctx)
+static size_t poll_events_needed(const struct zsock_pollfd* pollfd)
 {
-    struct np_udp_socket* s;
-    NN_LLIST_FOREACH(s, &ctx->udpSockets)
-    {
-        if (s->state != NM_ZEPHYR_UDP_SOCKET_STATE_BOUND) {
-            continue;
-        }
+    return ((pollfd->events & ZSOCK_POLLIN) ? 1 : 0) + ((pollfd->events & ZSOCK_POLLOUT) ? 1 : 0);
+}
 
-        if (ctx->usedPollfds > CONFIG_NET_SOCKETS_POLL_MAX-1) {
-            NABTO_LOG_ERROR(LOG, "CONFIG_NET_SOCKETS_POLL_MAX set too low");
-            return;
+/**
+ * Add a socket to the poll set if it waits for something and fits. Returns
+ * false if it did not fit.
+ */
+static bool add_socket(struct nm_zephyr_net* ctx, enum pollfd_type type, void* ptr)
+{
+    struct zsock_pollfd pollfd;
+    memset(&pollfd, 0, sizeof(pollfd));
+    bool wanted;
+    if (type == NM_ZEPHYR_NET_TYPE_UDP) {
+        wanted = nm_zephyr_net_udp_add_to_poll(ptr, &pollfd);
+    } else {
+        wanted = nm_zephyr_net_tcp_add_to_poll(ptr, &pollfd);
+    }
+    if (!wanted) {
+        return true;
+    }
+    size_t events = poll_events_needed(&pollfd);
+    if (ctx->usedPollfds >= CONFIG_NET_SOCKETS_POLL_MAX ||
+        ctx->usedPollEvents + events > CONFIG_NET_SOCKETS_POLL_MAX) {
+        return false;
+    }
+    ctx->pollfds[ctx->usedPollfds] = pollfd;
+    ctx->pollfdInfo[ctx->usedPollfds].type = type;
+    ctx->pollfdInfo[ctx->usedPollfds].ptr = ptr;
+    ctx->usedPollfds++;
+    ctx->usedPollEvents += events;
+    return true;
+}
+
+struct add_round {
+    size_t index;
+    size_t first;
+    bool wrapped;
+    bool full;
+    size_t firstLeftOut;
+};
+
+static void visit_socket(struct nm_zephyr_net* ctx, struct add_round* round, enum pollfd_type type, void* ptr)
+{
+    // The first pass takes the sockets from round->first, the second pass
+    // the ones before it.
+    bool inPass = round->wrapped ? (round->index < round->first) : (round->index >= round->first);
+    if (inPass && !add_socket(ctx, type, ptr) && !round->full) {
+        round->full = true;
+        round->firstLeftOut = round->index;
+    }
+    round->index++;
+}
+
+static void visit_sockets(struct nm_zephyr_net* ctx, struct add_round* round)
+{
+    round->index = 0;
+    struct np_udp_socket* udp;
+    NN_LLIST_FOREACH(udp, &ctx->udpSockets)
+    {
+        if (udp->state == NM_ZEPHYR_UDP_SOCKET_STATE_BOUND) {
+            visit_socket(ctx, round, NM_ZEPHYR_NET_TYPE_UDP, udp);
         }
-        struct zsock_pollfd* pollfd = &ctx->pollfds[ctx->usedPollfds];
-        if(nm_zephyr_net_udp_add_to_poll(s, pollfd)) {
-            ctx->pollfdInfo[ctx->usedPollfds].type = NM_ZEPHYR_NET_TYPE_UDP;
-            ctx->pollfdInfo[ctx->usedPollfds].ptr = s;
-            ctx->usedPollfds++;
-        }
+    }
+    struct np_tcp_socket* tcp;
+    NN_LLIST_FOREACH(tcp, &ctx->tcpSockets)
+    {
+        visit_socket(ctx, round, NM_ZEPHYR_NET_TYPE_TCP, tcp);
     }
 }
 
-static void add_tcp_sockets(struct nm_zephyr_net* ctx)
+/**
+ * Add the sockets which wait for something to the poll set, as many as
+ * zsock_poll allows. If they do not all fit, they are polled in turns: the
+ * next poll set starts with the first socket left out, so no socket stalls.
+ * Called with the net mutex held.
+ */
+static void add_sockets(struct nm_zephyr_net* ctx)
 {
-    struct np_tcp_socket* s;
-    NN_LLIST_FOREACH(s, &ctx->tcpSockets)
-    {
-        if (ctx->usedPollfds > CONFIG_NET_SOCKETS_POLL_MAX-1) {
-            NABTO_LOG_ERROR(LOG, "CONFIG_NET_SOCKETS_POLL_MAX set too low");
-            return;
+    struct add_round round;
+    memset(&round, 0, sizeof(round));
+    round.first = ctx->pollStart;
+
+    visit_sockets(ctx, &round);
+    size_t count = round.index;
+    if (round.first > 0) {
+        round.wrapped = true;
+        visit_sockets(ctx, &round);
+    }
+
+    ctx->pollSetFull = round.full;
+    if (round.full) {
+        ctx->pollStart = round.firstLeftOut;
+        if (!ctx->pollLimitLogged) {
+            ctx->pollLimitLogged = true;
+            NABTO_LOG_WARN(LOG, "CONFIG_NET_SOCKETS_POLL_MAX (%d) is too low to poll all %d sockets at once, they are polled in turns",
+                           CONFIG_NET_SOCKETS_POLL_MAX, (int)count);
         }
-        struct zsock_pollfd* pollfd = &ctx->pollfds[ctx->usedPollfds];
-        if(nm_zephyr_net_tcp_add_to_poll(s, pollfd)) {
-            ctx->pollfdInfo[ctx->usedPollfds].type = NM_ZEPHYR_NET_TYPE_TCP;
-            ctx->pollfdInfo[ctx->usedPollfds].ptr = s;
-            ctx->usedPollfds++;
-        }
+    } else {
+        ctx->pollStart = 0;
     }
 }
 
@@ -350,7 +421,7 @@ void network_thread(void* data, void* data2, void* data3)
             return;
         } else {
             // Wait for events.
-            nfds = nm_zephyr_net_inf_wait(ctx);
+            nfds = nm_zephyr_net_wait(ctx);
             if (nfds > 0) {
                 nm_zephyr_net_read(ctx, nfds);
             } else if (nfds < 0) {
