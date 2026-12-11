@@ -73,7 +73,7 @@ void create_directories()
 static const char* iamStateFile = "/ff/nabto/state/thermostat_iam_state.json";
 static const char* thermostatStateFile = "/ff/nabto/state/thermostat_state.json";
 
-void main(void)
+int main(void)
 {
     init_fs();
 
@@ -84,7 +84,7 @@ void main(void)
     int status = settings_subsys_init();
     if (status != 0) {
         LOG_ERR("Cannot init settings: %s", strerror(-status));
-        return;
+        return 1;
     }
 
     struct net_if *iface;
@@ -109,18 +109,18 @@ void main(void)
         if (strlen(CONFIG_THERMOSTAT_PRIVATE_KEY) != 2 * sizeof(key) ||
             hex2bin(CONFIG_THERMOSTAT_PRIVATE_KEY, strlen(CONFIG_THERMOSTAT_PRIVATE_KEY), key, sizeof(key)) != sizeof(key)) {
             LOG_ERR("CONFIG_THERMOSTAT_PRIVATE_KEY must be 64 hex characters");
-            return;
+            return 1;
         }
         ec = nabto_device_set_private_key_secp256r1(device, key, sizeof(key));
         if (ec != NABTO_DEVICE_EC_OK) {
             LOG_ERR("Could not set the private key: %s", nabto_device_error_get_message(ec));
-            return;
+            return 1;
         }
     } else {
         ec = nabto_device_zephyr_load_private_key(device);
         if (ec != NABTO_DEVICE_EC_OK) {
             LOG_ERR("Could not load or create the private key: %s", nabto_device_error_get_message(ec));
-            return;
+            return 1;
         }
     }
 
@@ -132,7 +132,7 @@ void main(void)
 
     if (strlen(CONFIG_THERMOSTAT_PRODUCT_ID) == 0 || strlen(CONFIG_THERMOSTAT_DEVICE_ID) == 0) {
         LOG_ERR("Set CONFIG_THERMOSTAT_PRODUCT_ID and CONFIG_THERMOSTAT_DEVICE_ID to a device created in the Nabto Cloud Console with the fingerprint above, see the README");
-        return;
+        return 1;
     }
     ec = nabto_device_set_product_id(device, CONFIG_THERMOSTAT_PRODUCT_ID);
     ASSERT_NABTO_EC(ec);
@@ -169,7 +169,7 @@ void main(void)
     thermostat_iam_init(&thermostatIam, device, &fileImpl, iamStateFile, NULL);
     if (!thermostat_iam_load_state(&thermostatIam)) {
         LOG_ERR("Could not load the IAM state from %s", iamStateFile);
-        return;
+        return 1;
     }
 
     struct thermostat_state state;
@@ -182,7 +182,7 @@ void main(void)
     // with defaults on the first boot.
     if (!thermostate_state_file_backend_load_data(&thermostatStateFileBackend, NULL)) {
         LOG_ERR("Could not load the thermostat state from %s", thermostatStateFile);
-        return;
+        return 1;
     }
 
     while (true) {
