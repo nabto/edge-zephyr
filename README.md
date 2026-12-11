@@ -109,6 +109,17 @@ west build -t run
 ```
 
 
+# Known limitations
+
+Zephyr cannot half-close a TCP connection: `shutdown(SHUT_WR)` fails with
+`ENOTSUP`, both in Zephyr's own TCP stack (Zephyr v3.7.2, and still in Zephyr
+4.x) and with host sockets (NSOS). When a client
+closes its side of a TCP tunnel, the service behind the tunnel therefore does
+not see the end of the data until the whole connection is closed. Services
+that answer before the client closes, such as HTTP, are not affected; a
+service that waits for the end of its input before it answers will wait
+until the tunnel is closed. The device logs this at info level.
+
 # Building for Nordic Semiconductor Boards using nRF Connect SDK
 
 The repository https://github.com/nabto/edge-zephyr-nrf contains samples for

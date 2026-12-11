@@ -471,8 +471,15 @@ void tcp_shutdown(struct np_tcp_socket* sock)
 {
     NABTO_LOG_TRACE(LOG, "tcp_shutdown");
     nm_zephyr_net_lock(sock->selectCtx);
-    if (sock->fd != -1) {
-        zsock_shutdown(sock->fd, ZSOCK_SHUT_WR);
+    if (sock->fd != -1 && zsock_shutdown(sock->fd, ZSOCK_SHUT_WR) != 0) {
+        if (errno == ENOTSUP) {
+            // Neither Zephyr's own TCP stack nor NSOS can half-close a
+            // connection, so the peer does not see the end of the data
+            // until the socket is closed.
+            NABTO_LOG_INFO(LOG, "TCP half-close is not supported by the network stack. %d", sock->fd);
+        } else {
+            NABTO_LOG_ERROR(LOG, "shutdown failed %s", strerror(errno));
+        }
     }
     nm_zephyr_net_unlock(sock->selectCtx);
 }
