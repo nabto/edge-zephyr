@@ -37,7 +37,9 @@ CONFIG_SIMPLE_COAP_DEVICE_ID="de-..."
 ```
 
 (`CONFIG_THERMOSTAT_PRODUCT_ID` and `CONFIG_THERMOSTAT_DEVICE_ID` for the
-thermostat) and add it to the build with `-- -DEXTRA_CONF_FILE=my-device.conf`.
+thermostat, `CONFIG_SIMPLE_STREAM_PRODUCT_ID` and
+`CONFIG_SIMPLE_STREAM_DEVICE_ID` for simple_stream) and add it to the build
+with `-- -DEXTRA_CONF_FILE=my-device.conf`.
 Separate several files with `;`, e.g.
 `-- -DEXTRA_CONF_FILE="overlay-nsos.conf;my-device.conf"`.
 
@@ -45,7 +47,8 @@ On the first boot each device creates its own private key and keeps it in
 settings. It logs the fingerprint at startup ("Device fingerprint: ..."),
 also when the IDs are missing; register that fingerprint for the device in the
 Console. To use a key of your own instead, set
-`CONFIG_SIMPLE_COAP_PRIVATE_KEY` (or `CONFIG_THERMOSTAT_PRIVATE_KEY`) to 64
+`CONFIG_SIMPLE_COAP_PRIVATE_KEY` (or `CONFIG_THERMOSTAT_PRIVATE_KEY`,
+`CONFIG_SIMPLE_STREAM_PRIVATE_KEY`) to 64
 hex characters.
 
 # Thermostat pairing (demo only)
