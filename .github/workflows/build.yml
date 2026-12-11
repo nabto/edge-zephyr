@@ -26,8 +26,11 @@ jobs:
           - { sample: simple_coap, board: stm32f746g_disco }
           - { sample: thermostat, board: native_sim/native/64 }
           - { sample: thermostat, board: stm32f746g_disco }
+          - { sample: simple_stream, board: native_sim/native/64 }
+          - { sample: simple_stream, board: stm32f746g_disco }
           - { sample: simple_coap, board: native_sim/native/64, extra_conf: overlay-nsos.conf }
           - { sample: thermostat, board: native_sim/native/64, extra_conf: overlay-nsos.conf }
+          - { sample: simple_stream, board: native_sim/native/64, extra_conf: overlay-nsos.conf }
     steps:
       - name: Checkout
         uses: actions/checkout@v4
