@@ -169,11 +169,6 @@ void main(void)
     thermostat_iam_init(&thermostatIam, device, &fileImpl, iamStateFile, NULL);
     if (!thermostat_iam_load_state(&thermostatIam)) {
         LOG_ERR("Could not load the IAM state from %s", iamStateFile);
-#if !defined(CONFIG_NABTO_MDNS)
-        // nm_iam_load_state publishes the friendly name as an mDNS TXT
-        // record, and fails when the device has no mDNS.
-        LOG_ERR("The IAM module needs mDNS, see CONFIG_NABTO_MDNS");
-#endif
         return;
     }
 
